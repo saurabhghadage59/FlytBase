@@ -1,0 +1,28 @@
+{
+  "dataset": "heldout_10",
+  "baseline_mode": "deterministic_single_frame_proxy",
+  "scenario_count": 10,
+  "positive_alerts": 5,
+  "tricky_negatives": 5,
+  "single_frame_baseline": {
+    "tp": 5,
+    "fp": 2,
+    "fn_missed_alerts": 0,
+    "precision": 0.7143,
+    "recall": 1.0
+  },
+  "rules_plus_memory_alert_only": {
+    "tp": 4,
+    "fp": 1,
+    "fn_missed_alerts": 1,
+    "precision": 0.8,
+    "recall": 0.8
+  },
+  "rules_plus_memory_plus_verify": {
+    "tp": 5,
+    "fp": 1,
+    "fn_missed_alerts": 0,
+    "precision": 0.8333,
+    "recall": 1.0
+  }
+}

@@ -45,6 +45,7 @@ def test_initialize_is_idempotent_and_creates_expected_tables(
         "observations",
         "processing_runs",
         "telemetry",
+        "verify_records",
         "video_frames",
         "videos",
     ]

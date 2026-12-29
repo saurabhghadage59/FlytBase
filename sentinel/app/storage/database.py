@@ -252,6 +252,23 @@ CREATE TABLE IF NOT EXISTS detections (
     FOREIGN KEY (processing_run_id) REFERENCES processing_runs (processing_id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS verify_records (
+    verify_id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    video_id TEXT,
+    before_sps REAL NOT NULL,
+    before_ecs REAL NOT NULL,
+    before_outcome TEXT NOT NULL,
+    extra_frames_sampled INTEGER NOT NULL DEFAULT 0,
+    extra_detections_found INTEGER NOT NULL DEFAULT 0,
+    after_sps REAL NOT NULL,
+    after_ecs REAL NOT NULL,
+    final_outcome TEXT NOT NULL,
+    rationale TEXT NOT NULL,
+    verified_at TEXT NOT NULL,
+    FOREIGN KEY (event_id) REFERENCES events (event_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS ingestion_rejections (
     rejection_id INTEGER PRIMARY KEY AUTOINCREMENT,
     record_type TEXT NOT NULL,
@@ -483,6 +500,7 @@ class DatabaseManager:
             "processing_runs",
             "video_frames",
             "detections",
+            "verify_records",
         }
         if table_name not in allowed_tables:
             raise ValueError(f"Unsupported table name: {table_name!r}")
