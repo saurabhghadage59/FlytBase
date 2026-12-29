@@ -22,10 +22,16 @@ ALLOWED_CLASS_NAMES: frozenset[str] = frozenset(SUPPORTED_COCO_CLASSES.values())
 
 
 def default_model_weights() -> str:
-    """Prefer custom trained weights when present, otherwise ``yolo11n.pt``."""
+    """Prefer exported ``yolo11s.onnx`` when present, then custom YOLO11n, else ``yolo11n.pt``."""
     env_w = os.getenv("SENTINEL_YOLO_WEIGHTS", "").strip()
     if env_w:
         return env_w
+    onnx_s = PROJECT_ROOT / "models" / "yolo11s.onnx"
+    if onnx_s.is_file():
+        return str(onnx_s)
+    root_onnx = PROJECT_ROOT / "yolo11s.onnx"
+    if root_onnx.is_file():
+        return str(root_onnx)
     custom = PROJECT_ROOT / "models" / "sentinel_yolo11n_custom.pt"
     if custom.is_file():
         return str(custom)
@@ -109,7 +115,10 @@ class YoloObjectDetector:
             from ultralytics import YOLO
 
             self._device = resolve_execution_device(self.config.device)
-            self._model = YOLO(self.config.model_weights)
+            if str(self.config.model_weights).lower().endswith(".onnx"):
+                self._model = YOLO(self.config.model_weights, task="detect")
+            else:
+                self._model = YOLO(self.config.model_weights)
             # Align supported class-ID mapping dynamically with model.names
             model_names = getattr(self._model, "names", None)
             if isinstance(model_names, dict):

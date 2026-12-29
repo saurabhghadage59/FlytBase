@@ -12,5 +12,7 @@ plotly>=5.20.0,<7.0.0
 streamlit>=1.35.0,<2.0.0
 opencv-python-headless>=4.9.0
 ultralytics==8.4.264
+onnx>=1.16.0
+onnxruntime>=1.18.0
 pytest>=8.0.0,<10.0.0
 pytest-cov>=5.0.0,<8.0.0

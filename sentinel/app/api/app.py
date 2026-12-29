@@ -49,6 +49,7 @@ from sentinel.app.perception import (
     VideoValidator,
     YoloObjectDetector,
 )
+from sentinel.app.perception.detector import default_model_weights
 from sentinel.app.perception.detection_models import SUPPORTED_COCO_CLASSES
 from sentinel.app.perception.frame_extractor import ExtractedFrame, FrameExtractor
 from sentinel.app.perception.integration import VideoIntelligencePipeline
@@ -1156,7 +1157,7 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
 
         detector = YoloObjectDetector(
             DetectorConfig(
-                model_weights="yolo11n.pt",
+                model_weights=default_model_weights(),
                 confidence_threshold=max(0.05, min(0.95, float(confidence_threshold))),
                 img_size=640,
                 enable_tracking=True,
