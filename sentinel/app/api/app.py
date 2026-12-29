@@ -62,6 +62,7 @@ from sentinel.app.perception.video_validator import (
 )
 from sentinel.app.perception.vlm_client import CachedVLMClient
 from sentinel.app.perception.visdrone_upload import analyze_uploaded_drone_video
+from sentinel.app.perception.frame_search import search_video_frames_fts
 from sentinel.app.schemas import Telemetry, ZoneId
 from sentinel.app.scoring import ScoringAndAlertService
 from sentinel.app.scoring.policy import ECSPolicy, SPSPolicy
@@ -831,6 +832,15 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                 if tp.is_file():
                     return FileResponse(tp, media_type="image/jpeg")
         raise HTTPException(status_code=404, detail="Indexed frame thumbnail not found.")
+
+    @app.get("/api/upload-runs/{run_id}/search")
+    def search_upload_run_frames(run_id: str, q: str = Query("")) -> dict[str, Any]:
+        safe_id = sanitize_filename(run_id)
+        p = upload_runs_dir / f"{safe_id}.json"
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail="Upload run not found.")
+        info = json.loads(p.read_text(encoding="utf-8"))
+        return search_video_frames_fts(info["video_id"], q)
 
     @app.post("/api/runs/start")
     def start_run(req: StartRunRequest, dataset: str = Query("real")) -> dict[str, Any]:

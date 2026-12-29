@@ -106,6 +106,7 @@ export default function App() {
   const [objSearch, setObjSearch] = useState<string>("");
   const [frameSearch, setFrameSearch] = useState<string>("");
   const [frameImportantOnly, setFrameImportantOnly] = useState<boolean>(true);
+  const [ftsResults, setFtsResults] = useState<{ query: string; matches: any[]; message: string } | null>(null);
   const realVideoContainerRef = useRef<HTMLDivElement | null>(null);
   const realVideoPlayerRef = useRef<HTMLVideoElement | null>(null);
 
@@ -768,6 +769,8 @@ export default function App() {
     setRealLoading(true);
     setRealError(null);
     setRealResult(null);
+    setFtsResults(null);
+    setFrameSearch("");
     try {
       const fd = new FormData();
       fd.append("file", fileToRun);
@@ -805,6 +808,21 @@ export default function App() {
     if (!v) return;
     v.currentTime = Math.max(0, seconds);
     v.play().catch(() => {});
+  };
+
+  const runFrameFtsSearch = async (queryText: string) => {
+    if (!realResult?.run_id) return;
+    if (!queryText.trim()) {
+      setFtsResults(null);
+      return;
+    }
+    try {
+      const r = await fetch(`/api/upload-runs/${realResult.run_id}/search?q=${encodeURIComponent(queryText.trim())}`);
+      if (!r.ok) return;
+      setFtsResults(await r.json());
+    } catch {
+      // ignore transient error
+    }
   };
 
   const togglePlay = () => {
@@ -1357,6 +1375,57 @@ export default function App() {
                       ))}
                     </div>
                   )}
+
+                  {realResult.decision_report && (
+                    <div className="rounded bg-[#060B16] border border-slate-800 p-3 space-y-2 text-[11px]">
+                      <div className="font-semibold text-slate-200">
+                        Alert Decision Report — {realResult.decision_report.headline}
+                      </div>
+                      <ul className="list-disc pl-4 space-y-0.5 text-slate-300">
+                        {(realResult.decision_report.sentences || []).map((s: string, i: number) => (
+                          <li key={i}>{s}</li>
+                        ))}
+                      </ul>
+                      {(realResult.key_moment_vlm?.log_sentences?.length ?? 0) > 0 && (
+                        <div className="text-sky-300">
+                          <strong>AI description:</strong> {realResult.key_moment_vlm.log_sentences.join("; ")}
+                        </div>
+                      )}
+                      <details className="text-[10px] text-slate-400">
+                        <summary className="cursor-pointer text-slate-300 hover:text-sky-300">
+                          Per-rule evaluations (click to expand)
+                        </summary>
+                        <div className="mt-1.5 overflow-x-auto">
+                          <table className="w-full text-left border-collapse">
+                            <thead>
+                              <tr className="border-b border-slate-800 text-slate-400">
+                                <th className="py-1 pr-2">Rule</th>
+                                <th className="py-1 pr-2">Status</th>
+                                <th className="py-1 pr-2">Required</th>
+                                <th className="py-1 pr-2">Actual</th>
+                                <th className="py-1 pr-2">Object</th>
+                                <th className="py-1 pr-2">Time</th>
+                                <th className="py-1">SPS / ECS</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(realResult.decision_report.rule_evaluations || []).map((re: any) => (
+                                <tr key={re.rule} className="border-b border-slate-800/50">
+                                  <td className="py-1 pr-2 font-mono">{re.rule}</td>
+                                  <td className={`py-1 pr-2 font-mono ${re.status === "passed" ? "text-rose-300" : re.status === "not checked" ? "text-amber-300" : "text-slate-400"}`}>{re.status}</td>
+                                  <td className="py-1 pr-2">{re.required_value}</td>
+                                  <td className="py-1 pr-2">{re.actual_value}</td>
+                                  <td className="py-1 pr-2 font-mono">{re.object_id}</td>
+                                  <td className="py-1 pr-2 font-mono">{re.time}</td>
+                                  <td className="py-1 font-mono">{re.sps} / {re.ecs}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </details>
+                    </div>
+                  )}
                 </div>
 
                 {/* 3. DETECTED OBJECTS */}
@@ -1435,12 +1504,64 @@ export default function App() {
                       <input
                         type="text"
                         value={frameSearch}
-                        onChange={(e) => setFrameSearch(e.target.value)}
-                        placeholder="Search object, colour, activity, time..."
-                        className="bg-[#060B16] border border-slate-700 rounded px-2 py-1 text-[11px] w-60"
+                        onChange={(e) => {
+                          setFrameSearch(e.target.value);
+                          if (!e.target.value.trim()) setFtsResults(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void runFrameFtsSearch(frameSearch);
+                        }}
+                        placeholder='e.g. "white car", "person running", "truck 00:10-00:30"'
+                        className="bg-[#060B16] border border-slate-700 rounded px-2 py-1 text-[11px] w-64"
                       />
+                      <button
+                        onClick={() => void runFrameFtsSearch(frameSearch)}
+                        className="px-2.5 py-1 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-[11px]"
+                      >
+                        Search
+                      </button>
+                      {ftsResults && (
+                        <button
+                          onClick={() => { setFrameSearch(""); setFtsResults(null); }}
+                          className="px-2 py-1 rounded border border-slate-700 bg-[#060B16] text-slate-300 text-[11px]"
+                        >
+                          Clear
+                        </button>
+                      )}
                     </div>
                   </div>
+                  {ftsResults ? (
+                    ftsResults.matches.length === 0 ? (
+                      <div className="rounded bg-[#060B16] border border-slate-800 p-4 text-slate-400 text-xs">
+                        {ftsResults.message}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="text-[11px] text-emerald-300 font-mono">{ftsResults.message}</div>
+                        <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-3 max-h-[420px] overflow-y-auto">
+                          {ftsResults.matches.map((m: any) => (
+                            <button
+                              key={m.frame_id}
+                              onClick={() => jumpRealVideoTo(m.time_seconds)}
+                              className="text-left rounded-lg bg-[#060B16] hover:border-sky-500/60 border border-emerald-500/40 overflow-hidden transition"
+                            >
+                              <img src={m.thumbnail_url} alt={m.frame_id} className="w-full h-28 object-cover bg-black" />
+                              <div className="p-2 space-y-1 text-[10px]">
+                                <div className="flex justify-between font-mono text-sky-300">
+                                  <span>{m.frame_id}</span>
+                                  <span>{m.time}</span>
+                                </div>
+                                <div className="text-emerald-300 font-mono truncate">
+                                  Matched: {(m.matched_words || []).join(", ")}
+                                </div>
+                                <div className="text-slate-300">{m.why_matched}</div>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  ) : (
                   <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-3 max-h-[420px] overflow-y-auto">
                     {indexedFrames.map((fr: any) => (
                       <button
@@ -1466,6 +1587,7 @@ export default function App() {
                       </button>
                     ))}
                   </div>
+                  )}
                 </div>
               </div>
             );

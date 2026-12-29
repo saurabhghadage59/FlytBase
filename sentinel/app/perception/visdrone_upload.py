@@ -36,6 +36,7 @@ from sentinel.app.perception.context_log import (
     describe_track_crops_vlm,
     select_important_tracks_for_vlm,
 )
+from sentinel.app.perception.frame_search import index_video_frames_fts
 from sentinel.app.perception.key_moment_vlm import (
     KeyMomentObservation,
     analyze_key_moment_4frames,
@@ -353,7 +354,11 @@ def describe_tracked_objects_vlm(
         .rstrip("/")
     )
     if not tracked_items:
-        return {
+        index_video_frames_fts(
+        resolved_video_id, run_id, frame_index, prelim_activity
+    )
+
+    return {
             "status": "skipped",
             "model": model,
             "people": [],
@@ -362,7 +367,11 @@ def describe_tracked_objects_vlm(
             "error": None,
         }
     if not key:
-        return {
+        index_video_frames_fts(
+        resolved_video_id, run_id, frame_index, prelim_activity
+    )
+
+    return {
             "status": "no_key",
             "model": model,
             "people": [],
@@ -379,7 +388,11 @@ def describe_tracked_objects_vlm(
     fh, fw = full_frame.shape[:2]
     ok_full, full_buf = cv2.imencode(".jpg", full_frame)
     if not ok_full:
-        return {
+        index_video_frames_fts(
+        resolved_video_id, run_id, frame_index, prelim_activity
+    )
+
+    return {
             "status": "error",
             "model": model,
             "people": [],
@@ -456,7 +469,11 @@ def describe_tracked_objects_vlm(
         )
         resp.raise_for_status()
         parsed = json.loads(resp.json()["choices"][0]["message"]["content"])
-        return {
+        index_video_frames_fts(
+        resolved_video_id, run_id, frame_index, prelim_activity
+    )
+
+    return {
             "status": "ok",
             "model": model,
             "people": parsed.get("people", []),
@@ -466,7 +483,11 @@ def describe_tracked_objects_vlm(
         }
     except Exception as exc:
         logger.warning("VLM crop analysis failed: %s", exc)
-        return {
+        index_video_frames_fts(
+        resolved_video_id, run_id, frame_index, prelim_activity
+    )
+
+    return {
             "status": "error",
             "model": model,
             "people": [],
@@ -605,6 +626,10 @@ def merge_broken_tracks(
                 "reason": "Same class, gap < 2s, close position, disjoint frames",
             }
         )
+
+    index_video_frames_fts(
+        resolved_video_id, run_id, frame_index, prelim_activity
+    )
 
     return {a.track_key: a for a in kept}, merges
 
@@ -1190,6 +1215,7 @@ def analyze_uploaded_drone_video(
     eval_v2 = evaluate_upload_alerts(resolved_video_id, prelim_activity, cfg=alert_cfg_v2)
     alerts = eval_v2["alerts"]
     weak_evidence_logs = eval_v2["weak_evidence_logs"]
+    decision_report = eval_v2["decision_report"]
     for a in alerts:
         tid0 = str((a.get("track_ids") or [""])[0])
         rec0 = act_by_tid.get(tid0)
@@ -1255,6 +1281,10 @@ def analyze_uploaded_drone_video(
             }
         )
 
+    index_video_frames_fts(
+        resolved_video_id, run_id, frame_index, prelim_activity
+    )
+
     return {
         "run_id": run_id,
         "video_id": resolved_video_id,
@@ -1285,6 +1315,7 @@ def analyze_uploaded_drone_video(
         "tracks": track_logs,
         "alerts": alerts,
         "weak_evidence_logs": weak_evidence_logs,
+        "decision_report": decision_report,
         "key_moment_vlm": key_moment_vlm,
         "key_moment_alerts": key_moment_alerts,
         "vlm_analysis": vlm_analysis,

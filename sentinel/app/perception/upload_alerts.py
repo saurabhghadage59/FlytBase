@@ -382,4 +382,184 @@ def evaluate_upload_alerts(
         alerts_by_key.values(),
         key=lambda a: (SEVERITY_ORDER.get(a["severity"], 9), -a["peak_sps"]),
     )
-    return {"alerts": sorted_alerts, "weak_evidence_logs": weak_evidence_logs}
+
+    # Build per-rule evaluations (passed | failed | not checked) & Alert Decision Report
+    people_tracks = [t for t in tracks if str(t.get("type", "")).lower() == "person"]
+    veh_tracks = [t for t in tracks if str(t.get("type", "")).lower() in VEHICLE_TYPES]
+    any_time_known = any(
+        t.get("start_time") and str(t.get("start_time")).strip().lower() != "unknown"
+        for t in tracks
+    )
+    any_loc_known = any(
+        t.get("location") and str(t.get("location")).strip().lower() != "unknown"
+        for t in tracks
+    )
+
+    rule_evaluations: list[dict[str, Any]] = []
+    fired_by_rule = {a["rule"]: a for a in sorted_alerts}
+
+    # Rule A: person at night >= 3s
+    a_req = float(rcfg.get("A_night_person_min_seconds", 3.0))
+    if "A" in fired_by_rule:
+        al = fired_by_rule["A"]
+        rule_evaluations.append({
+            "rule": "A", "status": "passed", "required_value": f">= {a_req:.0f} s at night",
+            "actual_value": al["reason"], "object_id": f"#{','.join(al['track_ids'])}",
+            "time": al["time_range"], "sps": al["peak_sps"], "ecs": al["ecs"],
+        })
+    elif not any_time_known and tracks:
+        rule_evaluations.append({
+            "rule": "A", "status": "not checked", "required_value": f">= {a_req:.0f} s at night (22:00-06:00)",
+            "actual_value": "time is unknown", "object_id": "none", "time": "unknown", "sps": 0.0, "ecs": 0.0,
+        })
+    else:
+        best_p = max(people_tracks, key=lambda t: float(t.get("duration", 0.0)), default=None)
+        dur_v = float(best_p.get("duration", 0.0)) if best_p else 0.0
+        ps, _, pe, _, _ = _track_scores(best_p) if best_p else (0.0, 0.0, 0.0, {}, {})
+        rule_evaluations.append({
+            "rule": "A", "status": "failed", "required_value": f">= {a_req:.0f} s at night (22:00-06:00)",
+            "actual_value": f"Longest person at night was {dur_v:.1f} s" if best_p and _is_night(best_p.get("start_time"), night_start, night_end) else "No person during night hours",
+            "object_id": f"#{best_p['track_id']}" if best_p else "none",
+            "time": f"{best_p.get('first_seen')}->{best_p.get('last_seen')}" if best_p else "none",
+            "sps": round(ps, 3), "ecs": round(pe, 3),
+        })
+
+    # Rule B: person at gate or restricted >= 20s
+    b_req = float(rcfg.get("B_gate_person_min_seconds", 20.0))
+    if "B" in fired_by_rule:
+        al = fired_by_rule["B"]
+        rule_evaluations.append({
+            "rule": "B", "status": "passed", "required_value": f">= {b_req:.0f} s at gate/restricted",
+            "actual_value": al["reason"], "object_id": f"#{','.join(al['track_ids'])}",
+            "time": al["time_range"], "sps": al["peak_sps"], "ecs": al["ecs"],
+        })
+    elif not any_loc_known and tracks:
+        rule_evaluations.append({
+            "rule": "B", "status": "not checked", "required_value": f">= {b_req:.0f} s at gate/restricted",
+            "actual_value": "location is unknown", "object_id": "none", "time": "unknown", "sps": 0.0, "ecs": 0.0,
+        })
+    else:
+        gate_p = [
+            t for t in people_tracks
+            if "gate" in str(t.get("location", "")).lower() or "restricted" in str(t.get("location", "")).lower()
+        ]
+        best_gp = max(gate_p, key=lambda t: float(t.get("duration", 0.0)), default=None)
+        dur_v = float(best_gp.get("duration", 0.0)) if best_gp else 0.0
+        ps, _, pe, _, _ = _track_scores(best_gp) if best_gp else (0.0, 0.0, 0.0, {}, {})
+        rule_evaluations.append({
+            "rule": "B", "status": "failed", "required_value": f">= {b_req:.0f} s at gate/restricted",
+            "actual_value": f"Longest person at gate/restricted was {dur_v:.1f} s" if best_gp else "No person at gate/restricted location",
+            "object_id": f"#{best_gp['track_id']}" if best_gp else "none",
+            "time": f"{best_gp.get('first_seen')}->{best_gp.get('last_seen')}" if best_gp else "none",
+            "sps": round(ps, 3), "ecs": round(pe, 3),
+        })
+
+    # Rule C: person near vehicle >= 20s
+    c_req = float(rcfg.get("C_near_vehicle_min_seconds", 20.0))
+    if "C" in fired_by_rule:
+        al = fired_by_rule["C"]
+        rule_evaluations.append({
+            "rule": "C", "status": "passed", "required_value": f">= {c_req:.0f} s near vehicle",
+            "actual_value": al["reason"], "object_id": f"#{','.join(al['track_ids'])}",
+            "time": al["time_range"], "sps": al["peak_sps"], "ecs": al["ecs"],
+        })
+    else:
+        near_p = [
+            t for t in people_tracks
+            if any(any(vt in nb.lower() for vt in VEHICLE_TYPES) for nb in (t.get("nearby") or []))
+        ]
+        best_np = max(near_p, key=lambda t: float(t.get("duration", 0.0)), default=None)
+        dur_v = float(best_np.get("duration", 0.0)) if best_np else 0.0
+        ps, _, pe, _, _ = _track_scores(best_np) if best_np else (0.0, 0.0, 0.0, {}, {})
+        rule_evaluations.append({
+            "rule": "C", "status": "failed", "required_value": f">= {c_req:.0f} s near vehicle",
+            "actual_value": f"Longest time near a vehicle was {dur_v:.1f} s (needs {c_req:.0f} s)" if best_np else "No person observed near a vehicle",
+            "object_id": f"#{best_np['track_id']}" if best_np else "none",
+            "time": f"{best_np.get('first_seen')}->{best_np.get('last_seen')}" if best_np else "none",
+            "sps": round(ps, 3), "ecs": round(pe, 3),
+        })
+
+    # Rule D: 2+ nearby people running together >= 2s
+    d_req_p = int(rcfg.get("D_running_together_min_people", 2))
+    d_req_s = float(rcfg.get("D_running_together_min_seconds", 2.0))
+    if "D" in fired_by_rule:
+        al = fired_by_rule["D"]
+        rule_evaluations.append({
+            "rule": "D", "status": "passed", "required_value": f">= {d_req_p} people running >= {d_req_s:.0f} s",
+            "actual_value": al["reason"], "object_id": f"#{','.join(al['track_ids'])}",
+            "time": al["time_range"], "sps": al["peak_sps"], "ecs": al["ecs"],
+        })
+    else:
+        rule_evaluations.append({
+            "rule": "D", "status": "failed", "required_value": f">= {d_req_p} people running >= {d_req_s:.0f} s",
+            "actual_value": f"Found {len(running_candidates)} running person track(s) (needs {d_req_p})",
+            "object_id": ",".join(f"#{x['tr']['track_id']}" for x in running_candidates) or "none",
+            "time": "none", "sps": 0.0, "ecs": 0.0,
+        })
+
+    # Rule E: same vehicle visits >= 3
+    e_req = int(rcfg.get("E_vehicle_repeat_min_visits", 3))
+    if "E" in fired_by_rule:
+        al = fired_by_rule["E"]
+        rule_evaluations.append({
+            "rule": "E", "status": "passed", "required_value": f">= {e_req} visits",
+            "actual_value": al["reason"], "object_id": f"#{','.join(al['track_ids'])}",
+            "time": al["time_range"], "sps": al["peak_sps"], "ecs": al["ecs"],
+        })
+    else:
+        best_v = max(veh_tracks, key=lambda t: int(t.get("visits", 1)), default=None)
+        vis_v = int(best_v.get("visits", 0)) if best_v else 0
+        ps, _, pe, _, _ = _track_scores(best_v) if best_v else (0.0, 0.0, 0.0, {}, {})
+        rule_evaluations.append({
+            "rule": "E", "status": "failed", "required_value": f">= {e_req} visits",
+            "actual_value": f"Highest vehicle visits was {vis_v} (needs {e_req})" if best_v else "No vehicle tracks observed",
+            "object_id": f"#{best_v['track_id']}" if best_v else "none",
+            "time": f"{best_v.get('first_seen')}->{best_v.get('last_seen')}" if best_v else "none",
+            "sps": round(ps, 3), "ecs": round(pe, 3),
+        })
+
+    if sorted_alerts:
+        sentences = [
+            f"Alert because {al['reason']} SPS {al['peak_sps']:.2f}, ECS {al['ecs']:.2f}."
+            for al in sorted_alerts
+        ]
+        decision_report = {
+            "headline": "Alert raised",
+            "sentences": sentences,
+            "closest_misses": [],
+            "not_checked": [e["actual_value"] for e in rule_evaluations if e["status"] == "not checked"],
+            "weak_evidence": [
+                f"Rule {w['rule']} (#{w['object_key']}) suppressed: ECS {w['ecs']:.2f} < {ecs_weak_max:.2f} (weak evidence)."
+                for w in weak_evidence_logs
+            ],
+            "rule_evaluations": rule_evaluations,
+        }
+    else:
+        misses = [
+            f"Rule {e['rule']}: {e['actual_value']}."
+            for e in rule_evaluations
+            if e["status"] == "failed"
+        ]
+        not_chk = [
+            f"Rule {e['rule']}: not checked ({e['actual_value']})."
+            for e in rule_evaluations
+            if e["status"] == "not checked"
+        ]
+        weak_msgs = [
+            f"Rule {w['rule']} (#{w['object_key']}) suppressed: ECS {w['ecs']:.2f} < {ecs_weak_max:.2f} (weak evidence)."
+            for w in weak_evidence_logs
+        ]
+        decision_report = {
+            "headline": "No alert raised",
+            "sentences": ["No alert raised."] + weak_msgs + misses + not_chk,
+            "closest_misses": misses,
+            "not_checked": not_chk,
+            "weak_evidence": weak_msgs,
+            "rule_evaluations": rule_evaluations,
+        }
+
+    return {
+        "alerts": sorted_alerts,
+        "weak_evidence_logs": weak_evidence_logs,
+        "decision_report": decision_report,
+    }
