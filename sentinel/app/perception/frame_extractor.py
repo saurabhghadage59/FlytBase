@@ -52,6 +52,7 @@ class FrameExtractor:
         *,
         processing_run_id: str,
         output_dir: Path | str,
+        frame_id_prefix: str | None = None,
     ) -> list[ExtractedFrame]:
         """Extract sampled frames into ``output_dir`` and return frame metadata."""
         import cv2
@@ -99,7 +100,8 @@ class FrameExtractor:
 
                 height, width = image.shape[:2]
                 seq = len(extracted) + 1
-                frame_id = f"{video_meta.video_id}-F{seq:05d}"
+                prefix = frame_id_prefix or video_meta.video_id
+                frame_id = f"{prefix}-F{seq:05d}"
                 filename = f"{frame_id}.{self.config.output_format}"
                 target = out_path / filename
 

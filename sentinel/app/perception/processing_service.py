@@ -138,8 +138,16 @@ class VideoProcessingService:
         # 3. Extract frames on disk
         run_orig_dir = self.original_frames_dir / processing_id
         run_ann_dir = self.annotated_frames_dir / processing_id
+        id_prefix = (
+            f"{meta.video_id}-{processing_id[-6:]}"
+            if run_id is not None
+            else meta.video_id
+        )
         extracted = self.extractor.extract(
-            meta, processing_run_id=processing_id, output_dir=run_orig_dir
+            meta,
+            processing_run_id=processing_id,
+            output_dir=run_orig_dir,
+            frame_id_prefix=id_prefix,
         )
 
         # 4. Initialize detector once

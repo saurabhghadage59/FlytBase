@@ -6,6 +6,7 @@ Serves the built React frontend from ``frontend/dist`` when present.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -13,12 +14,13 @@ import shutil
 import sqlite3
 import tempfile
 import threading
+import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -33,21 +35,33 @@ from sentinel.app.api.stage_tracker import StageTracker
 from sentinel.app.api.watcher import SampleFolderWatcher
 from sentinel.app.config import PROJECT_ROOT
 from sentinel.app.dashboard.services.query_service import DashboardQueryService
+from sentinel.app.ingestion.simulated_telemetry import generate_simulated_telemetry
+from sentinel.app.intelligence import EventMemoryService
 from sentinel.app.perception import (
     DetectorConfig,
+    FrameAnnotator,
     FrameExtractionConfig,
+    PerceptionAdapter,
     VideoValidationError,
     VideoValidator,
+    YoloObjectDetector,
 )
+from sentinel.app.perception.frame_extractor import FrameExtractor
 from sentinel.app.perception.integration import VideoIntelligencePipeline
 from sentinel.app.perception.video_validator import (
     SUPPORTED_VIDEO_EXTENSIONS,
     sanitize_filename,
 )
 from sentinel.app.perception.vlm_client import CachedVLMClient
-from sentinel.app.schemas import ZoneId
+from sentinel.app.schemas import Telemetry, ZoneId
+from sentinel.app.scoring import ScoringAndAlertService
 from sentinel.app.scoring.policy import ECSPolicy, SPSPolicy
-from sentinel.app.storage import DatabaseManager
+from sentinel.app.storage import (
+    DatabaseManager,
+    FrameRepository,
+    ObservationRepository,
+    TelemetryRepository,
+)
 from sentinel.app.yaml_config import load_yaml_policy
 
 logger = logging.getLogger("sentinel.api")
@@ -66,11 +80,19 @@ class StartRunRequest(BaseModel):
     source_kind: str = Field(..., pattern="^(sample|uploaded)$")
     source_name: str
     zone: str = "parking"
-    sampling_interval_seconds: float = Field(default=2.0, ge=0.25, le=30.0)
+    sampling_interval_seconds: float = Field(default=1.0, ge=0.25, le=30.0)
     max_frames: int = Field(default=30, ge=1, le=200)
     confidence_threshold: float = Field(default=0.25, ge=0.05, le=0.95)
-    enable_tracking: bool = False
+    enable_tracking: bool = True
+    live_replay_delay_seconds: float = Field(default=0.0, ge=0.0, le=2.0)
     simulated_telemetry: dict[str, Any] | None = None
+
+
+class OperatorActionRequest(BaseModel):
+    """Operator escalation action on an alert."""
+
+    action: str = Field(..., pattern="^(acknowledged|escalated|dismissed)$")
+    note: str = Field(default="", max_length=500)
 
 
 class ChatRequest(BaseModel):
@@ -153,70 +175,362 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                 raise VideoValidationError(
                     f"Video duration ({meta.duration_seconds:.1f}s) exceeds cap ({MAX_VIDEO_DURATION_SECONDS:.0f}s)."
                 )
-            tracker.set_stage(run_id, "ingest", "done", f"{meta.width}x{meta.height}, {meta.duration_seconds}s")
+            tracker.set_stage(
+                run_id, "ingest", "done", f"{meta.width}x{meta.height}, {meta.duration_seconds}s"
+            )
+
+            videos_dir = PROJECT_ROOT / "data" / "videos"
+            videos_dir.mkdir(parents=True, exist_ok=True)
+            ext = Path(original_name).suffix.lower() or f".{meta.video_format}"
+            dest_vid = videos_dir / f"{meta.video_id}{ext}"
+            if source_path.resolve() != dest_vid.resolve() and not dest_vid.exists():
+                shutil.copy2(source_path, dest_vid)
+            meta.stored_path = str(dest_vid)
+
+            db = DatabaseManager(target_db)
+            db.initialize()
+
+            # Register video & running processing_run row immediately
+            started_at = datetime.now(timezone.utc)
+            t0 = time.perf_counter()
+            zone_enum = ZoneId(req.zone)
 
             tracker.set_stage(run_id, "frames", "running", f"Sampling every {req.sampling_interval_seconds}s")
-            tracker.set_stage(run_id, "detection", "running", "Running YOLO11n inference")
-            db = DatabaseManager(target_db)
-            pipe = VideoIntelligencePipeline(
-                db,
-                data_root=PROJECT_ROOT / "data",
-                detector_config=DetectorConfig(
-                    confidence_threshold=req.confidence_threshold,
-                    enable_tracking=req.enable_tracking,
-                ),
-                extraction_config=FrameExtractionConfig(
+            orig_dir = PROJECT_ROOT / "data" / "frames" / "original" / run_id
+            ann_dir = PROJECT_ROOT / "data" / "frames" / "annotated" / run_id
+            extractor = FrameExtractor(
+                FrameExtractionConfig(
                     sampling_interval_seconds=req.sampling_interval_seconds,
                     max_frames=req.max_frames,
-                ),
+                )
             )
-            e2e = pipe.process_video_end_to_end(
-                source_path,
-                original_filename=original_name,
-                zone=ZoneId(req.zone),
-                run_id=run_id,
+            extracted = extractor.extract(
+                meta,
+                processing_run_id=run_id,
+                output_dir=orig_dir,
+                frame_id_prefix=f"{meta.video_id}-{run_id[-6:]}",
             )
-            if e2e.processing.status == "failed":
-                err = "; ".join(e2e.processing.errors)
-                tracker.set_stage(run_id, "detection", "failed", err)
-                tracker.finish_run(run_id, "failed", error=err)
-                return
+            tracker.set_stage(run_id, "frames", "done", f"{len(extracted)} sampled frames")
 
-            tracker.set_stage(run_id, "frames", "done", f"{e2e.processing.total_extracted_frames} frames")
-            tracker.set_stage(
-                run_id,
-                "detection",
-                "done",
-                f"{e2e.processing.total_detection_instances} instances ({e2e.processing.execution_device})",
+            tracker.set_stage(run_id, "detection", "running", "Initializing YOLO11n")
+            detector = YoloObjectDetector(
+                DetectorConfig(
+                    confidence_threshold=req.confidence_threshold,
+                    enable_tracking=req.enable_tracking,
+                )
             )
+            detector.initialize()
 
-            # Optional VLM description (cached / no-key safe fallback)
-            tracker.set_stage(run_id, "description", "running", "Describing frame attributes")
-            vlm = CachedVLMClient()
-            vlm_status = "cached/api" if vlm.api_key else "no_key_fallback"
-            tracker.set_stage(run_id, "description", "done", vlm_status)
+            with db.transaction() as conn:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO videos (
+                        video_id, original_filename, stored_path, file_size_bytes,
+                        duration_seconds, width, height, fps, total_frame_count,
+                        video_format, status, uploaded_at, sha256_prefix, limitations_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        meta.video_id,
+                        meta.original_filename,
+                        meta.stored_path,
+                        meta.file_size_bytes,
+                        meta.duration_seconds,
+                        meta.width,
+                        meta.height,
+                        meta.fps,
+                        meta.total_frame_count,
+                        meta.video_format,
+                        meta.status,
+                        meta.uploaded_at.isoformat(),
+                        meta.sha256_prefix,
+                        json.dumps(meta.limitations),
+                    ),
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO processing_runs (
+                        processing_id, video_id, model_name, confidence_threshold,
+                        img_size, sampling_interval_seconds, execution_device,
+                        status, started_at, completed_at,
+                        total_extracted_frames, total_processed_frames,
+                        total_detection_instances, person_detection_count,
+                        vehicle_detection_count, other_detection_count,
+                        processing_duration_seconds, errors_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        run_id,
+                        meta.video_id,
+                        detector.model_name,
+                        req.confidence_threshold,
+                        640,
+                        req.sampling_interval_seconds,
+                        detector.active_device,
+                        "running",
+                        started_at.isoformat(),
+                        None,
+                        len(extracted),
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0.0,
+                        "[]",
+                    ),
+                )
 
-            tracker.set_stage(
+            annotator = FrameAnnotator()
+            adapter = PerceptionAdapter()
+            event_memory = EventMemoryService(db)
+            scoring_svc = ScoringAndAlertService(db)
+            vlm_client = CachedVLMClient()
+            vlm_threads: list[threading.Thread] = []
+
+            total_dets = 0
+            person_cnt = 0
+            vehicle_cnt = 0
+            other_cnt = 0
+            seen_categories: set[str] = set()
+
+            tracker.set_stage(run_id, "memory", "running", "Correlating live stream")
+            tracker.set_stage(run_id, "scoring", "running", "Evaluating SPS & ECS")
+            tracker.set_stage(run_id, "alert", "running", "Checking Rules A-E")
+            tracker.set_stage(run_id, "description", "running", "Queued for key events")
+
+            for idx, ef in enumerate(extracted):
+                det_res = detector.detect(ef.original_image_path, ef.frame_id)
+                ann_path = annotator.annotate(
+                    ef.original_image_path,
+                    det_res.detections,
+                    ann_dir / f"{ef.frame_id}_annotated.jpg",
+                )
+
+                # Generate & persist simulated telemetry for this frame
+                frame_ts = meta.uploaded_at + timedelta(
+                    milliseconds=ef.source_timestamp_ms or 0.0
+                )
+                sim_tel = generate_simulated_telemetry(
+                    frame_ts,
+                    zone_enum,
+                    step_index=idx,
+                    altitude=float(
+                        (req.simulated_telemetry or {}).get("altitude_m", 28.0)
+                    ),
+                )
+                tel_id = f"TEL-SIM-{ef.frame_id}"
+                tel_obj = Telemetry(
+                    telemetry_id=tel_id,
+                    timestamp=sim_tel.timestamp,
+                    drone_id="DRN-SIM-01",
+                    altitude_m=sim_tel.altitude,
+                    speed_mps=0.0,
+                    metadata={
+                        "simulated": True,
+                        "label": sim_tel.label,
+                        "x": sim_tel.x,
+                        "y": sim_tel.y,
+                    },
+                )
+                frame_obj, obs_obj = adapter.to_frame_and_observation(
+                    ef,
+                    det_res.detections,
+                    annotated_image_path=ann_path,
+                    zone=zone_enum,
+                    video_base_time_utc=meta.uploaded_at,
+                    telemetry_id=tel_id,
+                    model_name=detector.model_name,
+                    processing_run_id=run_id,
+                )
+
+                with db.transaction() as conn:
+                    TelemetryRepository.insert_if_absent(conn, tel_obj)
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO video_frames (
+                            frame_id, video_id, processing_run_id,
+                            original_frame_index, source_timestamp_ms,
+                            timestamp_reliable, width, height,
+                            original_path, annotated_path, extracted_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        """,
+                        (
+                            ef.frame_id,
+                            ef.video_id,
+                            run_id,
+                            ef.original_frame_index,
+                            ef.source_timestamp_ms,
+                            1 if ef.timestamp_reliable else 0,
+                            ef.width,
+                            ef.height,
+                            ef.original_image_path,
+                            ann_path,
+                            ef.extracted_at.isoformat(),
+                        ),
+                    )
+                    for d in det_res.detections:
+                        conn.execute(
+                            """
+                            INSERT OR IGNORE INTO detections (
+                                detection_id, frame_id, processing_run_id,
+                                class_id, class_name, confidence,
+                                x_min, y_min, x_max, y_max,
+                                image_width, image_height
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            """,
+                            (
+                                d.detection_id,
+                                d.frame_id,
+                                run_id,
+                                d.class_id,
+                                d.class_name,
+                                d.confidence,
+                                d.x_min,
+                                d.y_min,
+                                d.x_max,
+                                d.y_max,
+                                d.image_width,
+                                d.image_height,
+                            ),
+                        )
+                        total_dets += 1
+                        if d.class_name == "person":
+                            person_cnt += 1
+                        elif d.class_name in {"bicycle", "car", "motorcycle", "bus", "truck"}:
+                            vehicle_cnt += 1
+                        else:
+                            other_cnt += 1
+                    FrameRepository.insert_if_absent(conn, frame_obj)
+                    ObservationRepository.insert_if_absent(conn, obs_obj)
+
+                # Incremental Stage 2 & Stage 3 after each frame
+                event_memory.process_uncorrelated()
+                scoring_svc.run()
+
+                # Fetch the resulting event/score for this frame to stream over WS
+                with db.transaction() as conn:
+                    row = conn.execute(
+                        """
+                        SELECT eo.event_id, e.status, s.sps, s.ecs, s.severity_band
+                        FROM event_observations eo
+                        JOIN events e ON e.event_id = eo.event_id
+                        LEFT JOIN event_scores s ON s.event_id = eo.event_id
+                        WHERE eo.frame_id = ?;
+                        """,
+                        (ef.frame_id,),
+                    ).fetchone()
+                    ev_info = dict(row) if row else None
+
+                tracker.push_event(
+                    run_id,
+                    {
+                        "type": "frame",
+                        "run_id": run_id,
+                        "frame_index": idx + 1,
+                        "total_frames": len(extracted),
+                        "frame_id": ef.frame_id,
+                        "video_id": ef.video_id,
+                        "source_timestamp_ms": ef.source_timestamp_ms,
+                        "original_url": f"/api/frames/{ef.frame_id}/image/original",
+                        "annotated_url": f"/api/frames/{ef.frame_id}/image/annotated",
+                        "detections": [d.model_dump(mode="json") for d in det_res.detections],
+                        "simulated_telemetry": sim_tel.model_dump(mode="json"),
+                        "observation": {
+                            "observation_id": obs_obj.observation_id,
+                            "zone": obs_obj.zone.value,
+                            "object_category": obs_obj.object_category.value
+                            if obs_obj.object_category
+                            else None,
+                            "activity": obs_obj.activity,
+                            "description": frame_obj.description,
+                        },
+                        "event": ev_info,
+                    },
+                )
+
+                # Non-blocking VLM description ONLY on key events (never blocks detection)
+                det_classes = [d.class_name for d in det_res.detections]
+                new_cat = any(c not in seen_categories for c in det_classes)
+                seen_categories.update(det_classes)
+                is_key = bool(det_classes) and (
+                    new_cat or (ev_info and float(ev_info.get("sps") or 0.0) >= 25.0)
+                )
+                if is_key:
+                    def _run_vlm(
+                        fid: str = ef.frame_id,
+                        img_p: str = ef.original_image_path,
+                        classes: list[str] = list(det_classes),
+                    ) -> None:
+                        desc = vlm_client.describe_frame(img_p, detected_classes=classes)
+                        tracker.push_event(
+                            run_id,
+                            {
+                                "type": "vlm_update",
+                                "run_id": run_id,
+                                "frame_id": fid,
+                                "vlm": desc.model_dump(mode="json"),
+                            },
+                        )
+
+                    vt = threading.Thread(target=_run_vlm, daemon=True)
+                    vt.start()
+                    vlm_threads.append(vt)
+
+                if req.live_replay_delay_seconds > 0.0:
+                    time.sleep(req.live_replay_delay_seconds)
+
+            for vt in vlm_threads:
+                vt.join(timeout=5.0)
+
+            duration_s = round(time.perf_counter() - t0, 3)
+            completed_at = datetime.now(timezone.utc)
+            with db.transaction() as conn:
+                conn.execute(
+                    """
+                    UPDATE processing_runs
+                    SET status = 'completed',
+                        completed_at = ?,
+                        total_processed_frames = ?,
+                        total_detection_instances = ?,
+                        person_detection_count = ?,
+                        vehicle_detection_count = ?,
+                        other_detection_count = ?,
+                        processing_duration_seconds = ?
+                    WHERE processing_id = ?;
+                    """,
+                    (
+                        completed_at.isoformat(),
+                        len(extracted),
+                        total_dets,
+                        person_cnt,
+                        vehicle_cnt,
+                        other_cnt,
+                        duration_s,
+                        run_id,
+                    ),
+                )
+
+            tracker.set_stage(run_id, "detection", "done", f"{total_dets} instances ({detector.active_device})")
+            tracker.set_stage(run_id, "description", "done", "api/cached" if vlm_client.api_key else "no_key_fallback")
+            tracker.set_stage(run_id, "memory", "done", f"{len(extracted)} observations correlated")
+            tracker.set_stage(run_id, "scoring", "done", "SPS & ECS updated")
+            tracker.set_stage(run_id, "alert", "done", f"Run complete in {duration_s}s")
+            tracker.push_event(run_id, {"type": "completed", "run_id": run_id, "duration_seconds": duration_s})
+            tracker.finish_run(
                 run_id,
-                "memory",
-                "done",
-                f"{e2e.temporal.events_created if e2e.temporal else 0} events",
+                "completed",
+                result={
+                    "processing_id": run_id,
+                    "video_id": meta.video_id,
+                    "total_processed_frames": len(extracted),
+                    "total_detection_instances": total_dets,
+                    "duration_seconds": duration_s,
+                },
             )
-            tracker.set_stage(
-                run_id,
-                "scoring",
-                "done",
-                f"{e2e.scoring.events_scored if e2e.scoring else 0} scored",
-            )
-            tracker.set_stage(
-                run_id,
-                "alert",
-                "done",
-                f"{e2e.scoring.alerts_created if e2e.scoring else 0} alerts",
-            )
-            tracker.finish_run(run_id, "completed", result=e2e.model_dump(mode="json"))
         except Exception as exc:
             logger.exception("Pipeline run %s failed", run_id)
+            tracker.push_event(run_id, {"type": "error", "run_id": run_id, "error": str(exc)})
             tracker.finish_run(run_id, "failed", error=str(exc))
 
     # Optional folder watcher
@@ -406,16 +720,109 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
     @app.get("/api/frames")
     def list_frames(
         dataset: str = Query("real"),
+        run_id: str | None = Query(None),
         zone: str | None = Query(None),
         q: str | None = Query(None),
         only_detections: bool = Query(False),
     ) -> list[dict[str, Any]]:
         svc = DashboardQueryService(resolve_db(dataset))
         if dataset == "real" and not q and not zone:
-            vf = svc.list_video_frames_with_detections(only_with_detections=only_detections)
+            vf = svc.list_video_frames_with_detections(
+                run_id=run_id, only_with_detections=only_detections
+            )
             if vf:
                 return vf
         return svc.list_frames(zones=[zone] if zone else None, text_search=q)
+
+    @app.get("/api/observations")
+    def list_observations(
+        dataset: str = Query("real"),
+        run_id: str | None = Query(None),
+    ) -> list[dict[str, Any]]:
+        conn = _open_ro(resolve_db(dataset))
+        try:
+            if not _table_exists(conn, "observations"):
+                return []
+            if run_id and _table_exists(conn, "video_frames"):
+                rows = conn.execute(
+                    """
+                    SELECT o.*, f.description, eo.event_id, s.sps, s.ecs, s.severity_band
+                    FROM observations o
+                    JOIN video_frames vf ON vf.frame_id = o.frame_id
+                    LEFT JOIN frames f ON f.frame_id = o.frame_id
+                    LEFT JOIN event_observations eo ON eo.observation_id = o.observation_id
+                    LEFT JOIN event_scores s ON s.event_id = eo.event_id
+                    WHERE vf.processing_run_id = ?
+                    ORDER BY o.timestamp ASC, o.observation_id ASC;
+                    """,
+                    (run_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT o.*, f.description, eo.event_id, s.sps, s.ecs, s.severity_band
+                    FROM observations o
+                    LEFT JOIN frames f ON f.frame_id = o.frame_id
+                    LEFT JOIN event_observations eo ON eo.observation_id = o.observation_id
+                    LEFT JOIN event_scores s ON s.event_id = eo.event_id
+                    ORDER BY o.timestamp ASC, o.observation_id ASC
+                    LIMIT 200;
+                    """
+                ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    @app.post("/api/alerts/{alert_id}/action")
+    def alert_operator_action(
+        alert_id: str,
+        req: OperatorActionRequest,
+        dataset: str = Query("real"),
+    ) -> dict[str, Any]:
+        target = resolve_db(dataset)
+        db = DatabaseManager(target)
+        db.initialize()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with db.transaction() as conn:
+            row = conn.execute(
+                "SELECT alert_id FROM alerts WHERE alert_id = ?;", (alert_id,)
+            ).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail=f"Alert '{alert_id}' not found.")
+            conn.execute(
+                "UPDATE alerts SET status = ?, updated_at = ? WHERE alert_id = ?;",
+                (req.action, now_iso, alert_id),
+            )
+            conn.execute(
+                "INSERT INTO operator_actions (alert_id, action_status, operator_note, acted_at) "
+                "VALUES (?, ?, ?, ?);",
+                (alert_id, req.action, req.note, now_iso),
+            )
+            history = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM operator_actions WHERE alert_id = ? ORDER BY action_id ASC;",
+                    (alert_id,),
+                ).fetchall()
+            ]
+        return {"alert_id": alert_id, "status": req.action, "acted_at": now_iso, "history": history}
+
+    @app.websocket("/api/ws/runs/{run_id}")
+    async def ws_run_stream(websocket: WebSocket, run_id: str) -> None:
+        await websocket.accept()
+        offset = 0
+        try:
+            while True:
+                events, offset = tracker.get_events_since(run_id, offset)
+                for ev in events:
+                    await websocket.send_json(ev)
+                state = tracker.get(run_id)
+                if state is not None and state["status"] != "running" and not events:
+                    await websocket.send_json({"type": "state", "run": state})
+                    break
+                await asyncio.sleep(0.25)
+        except WebSocketDisconnect:
+            return
 
     @app.get("/api/frames/{frame_id}/image/{kind}")
     def frame_image(frame_id: str, kind: str, dataset: str = Query("real")) -> FileResponse:
@@ -586,8 +993,18 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                     "SELECT * FROM verify_records WHERE event_id = ?;", (detail["event_id"],)
                 ).fetchone()
                 verify_rec = dict(vrow) if vrow else None
+            op_actions: list[dict[str, Any]] = []
+            if _table_exists(conn, "operator_actions"):
+                op_actions = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT * FROM operator_actions WHERE alert_id = ? ORDER BY action_id ASC;",
+                        (alert_id,),
+                    ).fetchall()
+                ]
             detail["merge_history"] = merge_history
             detail["verify_result"] = verify_rec
+            detail["operator_actions"] = op_actions
         finally:
             conn.close()
         return detail

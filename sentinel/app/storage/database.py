@@ -269,6 +269,15 @@ CREATE TABLE IF NOT EXISTS verify_records (
     FOREIGN KEY (event_id) REFERENCES events (event_id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS operator_actions (
+    action_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    alert_id TEXT NOT NULL,
+    action_status TEXT NOT NULL,
+    operator_note TEXT NOT NULL DEFAULT '',
+    acted_at TEXT NOT NULL,
+    FOREIGN KEY (alert_id) REFERENCES alerts (alert_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS ingestion_rejections (
     rejection_id INTEGER PRIMARY KEY AUTOINCREMENT,
     record_type TEXT NOT NULL,
@@ -501,6 +510,7 @@ class DatabaseManager:
             "video_frames",
             "detections",
             "verify_records",
+            "operator_actions",
         }
         if table_name not in allowed_tables:
             raise ValueError(f"Unsupported table name: {table_name!r}")

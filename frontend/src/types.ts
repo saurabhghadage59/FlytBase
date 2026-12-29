@@ -23,6 +23,7 @@ export interface AlertSummary {
   event_id: string;
   rule_id: string;
   severity: string;
+  status: string;
   zone: string;
   sps: number;
   ecs: number;
@@ -38,8 +39,15 @@ export interface ScoreTerm {
   contribution: number;
 }
 
+export interface OperatorAction {
+  action_id: number;
+  alert_id: string;
+  action_status: string;
+  operator_note: string;
+  acted_at: string;
+}
+
 export interface AlertDetail extends AlertSummary {
-  status: string;
   band: string;
   object_category: string | null;
   activity_summary: string;
@@ -50,6 +58,7 @@ export interface AlertDetail extends AlertSummary {
   ecs_terms: ScoreTerm[];
   thresholds: Record<string, number>;
   merge_history: Array<{ observation_id: string; decision: string; rationale: string }>;
+  operator_actions: OperatorAction[];
   verify_result: {
     before_sps: number;
     before_ecs: number;
@@ -70,6 +79,7 @@ export interface DetectionItem {
   y_min: number;
   x_max: number;
   y_max: number;
+  track_id?: number | null;
 }
 
 export interface VideoFrame {
@@ -85,6 +95,68 @@ export interface VideoFrame {
   event_id?: string | null;
   detection_count?: number;
   detections?: DetectionItem[];
+}
+
+export interface ObservationRow {
+  observation_id: string;
+  frame_id: string;
+  timestamp: string;
+  zone: string;
+  object_category: string | null;
+  activity: string;
+  detector_confidence: number | null;
+  telemetry_status: string;
+  quality: string;
+  description?: string;
+  event_id?: string | null;
+  sps?: number | null;
+  ecs?: number | null;
+  severity_band?: string | null;
+}
+
+export interface LiveStreamMessage {
+  type: "frame" | "vlm_update" | "completed" | "error" | "state";
+  run_id?: string;
+  frame_index?: number;
+  total_frames?: number;
+  frame_id?: string;
+  video_id?: string;
+  source_timestamp_ms?: number;
+  original_url?: string;
+  annotated_url?: string;
+  detections?: DetectionItem[];
+  simulated_telemetry?: {
+    timestamp: string;
+    zone: string;
+    x: number;
+    y: number;
+    altitude: number;
+    simulated: boolean;
+    label: string;
+  };
+  observation?: {
+    observation_id: string;
+    zone: string;
+    object_category: string | null;
+    activity: string;
+    description: string;
+  };
+  event?: {
+    event_id: string;
+    status: string;
+    sps: number | null;
+    ecs: number | null;
+    severity_band: string | null;
+  } | null;
+  vlm?: {
+    colour: string | null;
+    vehicle_type: string | null;
+    activity: string;
+    one_line_observation: string;
+    source: string;
+    notes: string;
+  };
+  error?: string;
 }
 
 export interface RunProgress {

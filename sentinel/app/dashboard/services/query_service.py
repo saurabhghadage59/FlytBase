@@ -796,8 +796,18 @@ class DashboardQueryService:
                     vf.*,
                     o.observation_id,
                     o.detector_confidence,
+                    o.zone,
+                    o.object_category,
+                    o.activity,
+                    o.telemetry_status,
+                    o.quality,
+                    f.description,
+                    f.telemetry_id,
+                    f.timestamp AS frame_timestamp,
+                    f.metadata_json AS frame_metadata_json,
                     {ev_col}
                 FROM video_frames vf
+                LEFT JOIN frames f ON f.frame_id = vf.frame_id
                 {eo_join}
                 {where}
                 ORDER BY vf.original_frame_index ASC;

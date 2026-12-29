@@ -23,6 +23,7 @@ class StageTracker:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._runs: dict[str, dict[str, Any]] = {}
+        self._events: dict[str, list[dict[str, Any]]] = {}
 
     def start_run(self, run_id: str, source_name: str) -> None:
         now = datetime.now(timezone.utc).isoformat()
@@ -39,6 +40,19 @@ class StageTracker:
                     stage: {"status": "pending", "detail": ""} for stage in PIPELINE_STAGES
                 },
             }
+            self._events[run_id] = []
+
+    def push_event(self, run_id: str, payload: dict[str, Any]) -> None:
+        """Append a live stream event (frame, vlm_update, summary) for WebSocket consumers."""
+        with self._lock:
+            buf = self._events.get(run_id)
+            if buf is not None:
+                buf.append(payload)
+
+    def get_events_since(self, run_id: str, offset: int) -> tuple[list[dict[str, Any]], int]:
+        with self._lock:
+            buf = self._events.get(run_id, [])
+            return list(buf[offset:]), len(buf)
 
     def set_stage(self, run_id: str, stage: str, status: str, detail: str = "") -> None:
         with self._lock:

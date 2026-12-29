@@ -3,6 +3,7 @@ import type {
   AlertSummary,
   ChatResponse,
   DatasetMode,
+  ObservationRow,
   OverviewData,
   RunProgress,
   VideoFrame,
@@ -39,14 +40,32 @@ export const api = {
     }),
   runProgress: (runId: string) =>
     jsonFetch<RunProgress>(`/api/runs/${encodeURIComponent(runId)}/progress`),
-  frames: (dataset: DatasetMode, q?: string) =>
+  frames: (dataset: DatasetMode, runId?: string | null, q?: string) =>
     jsonFetch<VideoFrame[]>(
-      `/api/frames?dataset=${dataset}${q ? `&q=${encodeURIComponent(q)}` : ""}`
+      `/api/frames?dataset=${dataset}${runId ? `&run_id=${encodeURIComponent(runId)}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`
+    ),
+  observations: (dataset: DatasetMode, runId?: string | null) =>
+    jsonFetch<ObservationRow[]>(
+      `/api/observations?dataset=${dataset}${runId ? `&run_id=${encodeURIComponent(runId)}` : ""}`
     ),
   alerts: (dataset: DatasetMode) =>
     jsonFetch<AlertSummary[]>(`/api/alerts?dataset=${dataset}`),
   alertDetail: (alertId: string, dataset: DatasetMode) =>
     jsonFetch<AlertDetail>(`/api/alerts/${encodeURIComponent(alertId)}?dataset=${dataset}`),
+  alertAction: (
+    alertId: string,
+    action: "acknowledged" | "escalated" | "dismissed",
+    note: string,
+    dataset: DatasetMode
+  ) =>
+    jsonFetch<{ alert_id: string; status: string; acted_at: string }>(
+      `/api/alerts/${encodeURIComponent(alertId)}/action?dataset=${dataset}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, note }),
+      }
+    ),
   chat: (question: string, dataset: DatasetMode) =>
     jsonFetch<ChatResponse>(`/api/chat?dataset=${dataset}`, {
       method: "POST",

@@ -47,6 +47,11 @@ class VLMFrameDescription(BaseModel):
         default="unknown",
         description="Always 'unknown' unless unmistakably legible.",
     )
+    one_line_observation: str = Field(
+        default="",
+        max_length=240,
+        description="Concise single-sentence visual observation.",
+    )
     notes: str = Field(default="", max_length=500)
     source: str = Field(default="no_key_fallback")
 
@@ -123,6 +128,9 @@ class CachedVLMClient:
                 vehicle_type=None,
                 activity="unclassified_without_vlm_key",
                 make_or_model="unknown",
+                one_line_observation=f"Detected {', '.join(sorted(set(detected_classes)))}; VLM API key not set."
+                if detected_classes
+                else "VLM API key not set.",
                 notes=f"{classes_note} Set SENTINEL_VLM_API_KEY to enable visual attribute description.",
                 source="no_key_fallback",
             )
@@ -132,7 +140,8 @@ class CachedVLMClient:
         prompt = (
             "Return ONLY a JSON object with keys: colour (string or null), "
             "vehicle_type (string or null), activity (short string), "
-            "make_or_model (MUST be 'unknown' unless unmistakably legible), notes (short string). "
+            "make_or_model (MUST be 'unknown' unless unmistakably legible), "
+            "one_line_observation (one concise sentence), notes (short string). "
             "Never guess make, model, license plate, or personal identity."
         )
         try:
@@ -173,6 +182,7 @@ class CachedVLMClient:
             logger.warning("VLM API call failed (%s); returning safe fallback.", exc)
             return VLMFrameDescription(
                 activity="vlm_unavailable",
+                one_line_observation=f"VLM call failed ({type(exc).__name__}); detection unaffected.",
                 notes=f"VLM call failed safely: {type(exc).__name__}",
                 source="error_fallback",
             )

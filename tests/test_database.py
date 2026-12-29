@@ -43,6 +43,7 @@ def test_initialize_is_idempotent_and_creates_expected_tables(
         "frames",
         "ingestion_rejections",
         "observations",
+        "operator_actions",
         "processing_runs",
         "telemetry",
         "verify_records",
