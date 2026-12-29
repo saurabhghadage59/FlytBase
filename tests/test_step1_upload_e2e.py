@@ -14,7 +14,7 @@ from sentinel.app.storage import DatabaseManager
 
 
 def test_real_upload_end_to_end_observations_and_websocket(tmp_path: Path) -> None:
-    sample = Path("Video/sentinel_synthetic_drone_surveillance_60fps.mp4")
+    sample = Path("Video/vidssave.com Intelligence-led drone operation leads to arrest of smash-and-grab suspects 720P.mp4")
     assert sample.is_file()
 
     test_db = tmp_path / "upload_e2e.db"
@@ -24,7 +24,7 @@ def test_real_upload_end_to_end_observations_and_websocket(tmp_path: Path) -> No
     with sample.open("rb") as fh:
         up = client.post(
             "/api/videos/upload",
-            files={"file": ("sentinel_synthetic_drone_surveillance_60fps.mp4", fh, "video/mp4")},
+            files={"file": ("vidssave.com Intelligence-led drone operation leads to arrest of smash-and-grab suspects 720P.mp4", fh, "video/mp4")},
         )
     assert up.status_code == 200
     upload_name = up.json()["upload_name"]
@@ -125,7 +125,7 @@ def test_live_camera_ws_backpressure_and_alert_evidence(tmp_path: Path) -> None:
     import shutil
     import cv2
 
-    sample = Path("data/samples/sentinel_synthetic_drone_surveillance_60fps.mp4")
+    sample = Path("data/samples/vidssave.com Intelligence-led drone operation leads to arrest of smash-and-grab suspects 720P.mp4")
     assert sample.is_file()
 
     cap = cv2.VideoCapture(str(sample))

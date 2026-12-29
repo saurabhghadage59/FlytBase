@@ -682,7 +682,12 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
     def start_run(req: StartRunRequest, dataset: str = Query("real")) -> dict[str, Any]:
         if req.source_kind == "sample":
             source_path: Path | None = None
+            raw_name = Path(req.source_name).name
             for folder in (USER_VIDEO_DIR, SAMPLES_DIR):
+                raw_cand = (folder / raw_name).resolve()
+                if folder.resolve() in raw_cand.parents and raw_cand.is_file():
+                    source_path = raw_cand
+                    break
                 cand = _safe_child_path(folder, req.source_name)
                 if cand.is_file():
                     source_path = cand

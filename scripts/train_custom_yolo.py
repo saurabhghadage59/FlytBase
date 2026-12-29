@@ -167,6 +167,6 @@ def train_model(
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
-    src = PROJECT_ROOT / "Video" / "sentinel_synthetic_drone_surveillance_60fps.mp4"
+    src = PROJECT_ROOT / "Video" / "vidssave.com Intelligence-led drone operation leads to arrest of smash-and-grab suspects 720P.mp4"
     res = train_model(src)
     print(json.dumps(res, indent=2))
