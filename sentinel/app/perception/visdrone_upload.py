@@ -500,6 +500,7 @@ class _TrackAccumulator:
     frame_ids: list[str] = field(default_factory=list)
     seen_secs: list[float] = field(default_factory=list)
     positions: list[tuple[float, float, float]] = field(default_factory=list)
+    compensated_positions: list[tuple[float, float, float]] = field(default_factory=list)
     confs: list[float] = field(default_factory=list)
     box_heights: list[float] = field(default_factory=list)
     crops: list[np.ndarray] = field(default_factory=list)
@@ -508,7 +509,42 @@ class _TrackAccumulator:
     best_conf: float = -1.0
     best_frame_bgr: np.ndarray | None = None
     score_history: list[dict[str, Any]] = field(default_factory=list)
+    last_movement_label: str = ""
+    activity_change_frame_ids: set[str] = field(default_factory=set)
     max_conf: float = 0.0
+
+
+def _estimate_camera_shift(
+    prev_gray: np.ndarray | None,
+    cur_gray: np.ndarray,
+) -> tuple[float, float]:
+    """Estimate global frame-to-frame camera translation (dx, dy) via sparse optical flow."""
+    if prev_gray is None or prev_gray.shape != cur_gray.shape:
+        return 0.0, 0.0
+    try:
+        pts_prev = cv2.goodFeaturesToTrack(
+            prev_gray, maxCorners=120, qualityLevel=0.01, minDistance=20, blockSize=7
+        )
+        if pts_prev is None or len(pts_prev) < 8:
+            return 0.0, 0.0
+        pts_cur, status, _ = cv2.calcOpticalFlowPyrLK(
+            prev_gray, cur_gray, pts_prev, None, winSize=(21, 21), maxLevel=3
+        )
+        if pts_cur is None or status is None:
+            return 0.0, 0.0
+        good_prev = pts_prev[status.ravel() == 1]
+        good_cur = pts_cur[status.ravel() == 1]
+        if len(good_prev) < 6:
+            return 0.0, 0.0
+        m, _ = cv2.estimateAffinePartial2D(
+            good_prev, good_cur, method=cv2.RANSAC, ransacReprojThreshold=3.0
+        )
+        if m is not None:
+            return float(m[0, 2]), float(m[1, 2])
+        diffs = good_cur.reshape(-1, 2) - good_prev.reshape(-1, 2)
+        return float(np.median(diffs[:, 0])), float(np.median(diffs[:, 1]))
+    except Exception:
+        return 0.0, 0.0
 
 
 def _transcode_h264_if_available(mp4_path: Path) -> None:
@@ -596,6 +632,8 @@ def merge_broken_tracks(
                 target_acc.frame_ids.append(fid)
         target_acc.seen_secs.extend(cand.seen_secs)
         target_acc.positions.extend(cand.positions)
+        target_acc.compensated_positions.extend(cand.compensated_positions)
+        target_acc.activity_change_frame_ids.update(cand.activity_change_frame_ids)
         target_acc.confs.extend(cand.confs)
         target_acc.box_heights.extend(cand.box_heights)
         target_acc.nearby_map.update(cand.nearby_map)
@@ -660,9 +698,12 @@ def analyze_uploaded_drone_video(
     config: UploadScoringConfig | None = None,
     max_frames: int | None = None,
     run_vlm: bool = True,
+    tracker_type: str = "botsort",
+    compensate_camera_motion: bool = True,
 ) -> dict[str, Any]:
-    """Run real VisDrone YOLO11m (tiled) + ByteTrack analysis on an uploaded drone video."""
+    """Run real VisDrone YOLO11m (tiled) + BoT-SORT/ByteTrack analysis on an uploaded drone video."""
     from ultralytics import YOLO
+    from ultralytics.trackers.bot_sort import BOTSORT
     from ultralytics.trackers.byte_tracker import BYTETracker
 
     cfg = config or load_upload_scoring_config()
@@ -715,8 +756,16 @@ def analyze_uploaded_drone_video(
             match_thresh=0.80,
             fuse_score=True,
             frame_rate=max(1, int(round(effective_fps))),
+            gmc_method="sparseOptFlow",
+            proximity_thresh=0.5,
+            appearance_thresh=0.25,
+            with_reid=False,
         )
-        tracker = BYTETracker(tracker_args)
+        tracker = (
+            BOTSORT(tracker_args)
+            if tracker_type.lower() == "botsort"
+            else BYTETracker(tracker_args)
+        )
 
         writer = cv2.VideoWriter(
             str(annotated_video_path),
@@ -739,6 +788,9 @@ def analyze_uploaded_drone_video(
         annotated_history: list[dict[str, Any]] = []
         peak_history_idx = 0
         peak_obj_count = 0
+        prev_gray: np.ndarray | None = None
+        cam_dx_total = 0.0
+        cam_dy_total = 0.0
 
         try:
             while True:
@@ -752,6 +804,13 @@ def analyze_uploaded_drone_video(
                     processed_frames += 1
                     frame_id = f"F{processed_frames:04d}"
                     rel_sec = frame_idx / src_fps
+
+                    if compensate_camera_motion:
+                        cur_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                        dx_cam, dy_cam = _estimate_camera_shift(prev_gray, cur_gray)
+                        cam_dx_total += dx_cam
+                        cam_dy_total += dy_cam
+                        prev_gray = cur_gray
 
                     det_batch, raw_cnt, nms_cnt = detect_frame_tiled_with_stats(
                         model, frame, cfg, use_tiling=True
@@ -789,14 +848,23 @@ def analyze_uploaded_drone_video(
                         if not acc.frame_ids or acc.frame_ids[-1] != frame_id:
                             acc.frame_ids.append(frame_id)
                         acc.seen_secs.append(rel_sec)
-                        acc.positions.append((rel_sec, (x1 + x2) / 2.0, (y1 + y2) / 2.0))
+                        cx_raw, cy_raw = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+                        acc.positions.append((rel_sec, cx_raw, cy_raw))
+                        acc.compensated_positions.append(
+                            (rel_sec, cx_raw - cam_dx_total, cy_raw - cam_dy_total)
+                        )
                         acc.confs.append(conf_val)
                         acc.box_heights.append(max(0.0, y2 - y1))
                         acc.max_conf = max(acc.max_conf, conf_val)
 
                         # Compute per-frame SPS/ECS and save score history
                         cur_dur = max(0.0, acc.last_sec - acc.first_sec)
-                        _, cur_mov, cur_wand = classify_track_movement(acc.positions)
+                        _, cur_mov, cur_wand = classify_track_movement(
+                            acc.compensated_positions if compensate_camera_motion else acc.positions
+                        )
+                        if acc.last_movement_label and cur_mov != acc.last_movement_label:
+                            acc.activity_change_frame_ids.add(frame_id)
+                        acc.last_movement_label = cur_mov
                         f_sps, _ = compute_sps(
                             duration_s=cur_dur,
                             location=clean_location,
@@ -832,7 +900,8 @@ def analyze_uploaded_drone_video(
                             {
                                 "track_id": tid_key,
                                 "object_class": mapped,
-                                "bbox": [x1, y1, x2, y2],
+                                "bbox": [round(x1, 1), round(y1, 1), round(x2, 1), round(y2, 1)],
+                                "confidence": round(conf_val, 3),
                             }
                         )
 
@@ -1116,7 +1185,12 @@ def analyze_uploaded_drone_video(
             for i in range(1, len(acc.seen_secs))
             if (acc.seen_secs[i] - acc.seen_secs[i - 1]) >= cfg.repeat_gap_seconds
         )
-        speed_px_s, movement_lbl, is_wandering = classify_track_movement(acc.positions)
+        mov_positions = (
+            acc.compensated_positions
+            if (compensate_camera_motion and acc.compensated_positions)
+            else acc.positions
+        )
+        speed_px_s, movement_lbl, is_wandering = classify_track_movement(mov_positions)
         mean_conf = round(sum(acc.confs) / len(acc.confs), 3) if acc.confs else 0.0
         max_h = max(acc.box_heights) if acc.box_heights else 0.0
         mean_h = round(sum(acc.box_heights) / len(acc.box_heights), 1) if acc.box_heights else 0.0
@@ -1140,9 +1214,12 @@ def analyze_uploaded_drone_video(
                 "description": "unclear",
                 "first_seen": _fmt_rel_seconds(acc.first_sec),
                 "last_seen": _fmt_rel_seconds(acc.last_sec),
+                "first_seen_seconds": round(acc.first_sec, 2),
+                "last_seen_seconds": round(acc.last_sec, 2),
                 "duration": duration_s,
                 "visits": visits,
                 "nearby": sorted(acc.nearby_map.values()),
+                "nearby_track_ids": sorted(acc.nearby_map.keys()),
                 "location": clean_location,
                 "altitude": clean_altitude,
                 "start_time": clean_start_time or "unknown",
@@ -1217,14 +1294,33 @@ def analyze_uploaded_drone_video(
                 a["time_seconds"] = 0.0
     key_moment_alerts = []
 
-    # Index sampled frames with video_id, time, objects, and why_saved
+    # Index every sampled frame's detections; save images at least every 2s + key events
     fidx_dir = out_root / "frame_index"
     fidx_dir.mkdir(parents=True, exist_ok=True)
+    first_appearance_fids: dict[str, list[str]] = {}
+    exit_fids: dict[str, list[str]] = {}
+    activity_change_fids: dict[str, list[str]] = {}
+    for tid_k, acc in tracks.items():
+        if acc.first_frame_id:
+            first_appearance_fids.setdefault(acc.first_frame_id, []).append(tid_k)
+        if acc.last_frame_id:
+            exit_fids.setdefault(acc.last_frame_id, []).append(tid_k)
+        for cfid in acc.activity_change_frame_ids:
+            activity_change_fids.setdefault(cfid, []).append(tid_k)
     best_frame_ids = {r["best_frame"]: r["track_id"] for r in prelim_activity if r.get("best_frame")}
+    rule_passed_fids: set[str] = set()
+    for al in alerts:
+        for afid in al.get("frame_ids") or []:
+            rule_passed_fids.add(str(afid))
     km_frame_ids = set(key_moment_vlm.get("frames", []))
+
     frame_index: list[dict[str, Any]] = []
+    last_img_saved_sec = -999.0
+    images_saved_count = 0
+    reason_counts: Counter[str] = Counter()
     for pos, hitem in enumerate(annotated_history):
         fid = hitem["frame_id"]
+        tsec = float(hitem["time_seconds"])
         objs = []
         for it in hitem["items"]:
             rec = act_by_tid.get(str(it["track_id"]))
@@ -1234,38 +1330,60 @@ def analyze_uploaded_drone_video(
                     "type": it["object_class"],
                     "colour": rec["colour"] if rec else "unclear",
                     "activity": rec["activity"] if rec else "unknown",
+                    "duration": rec["duration"] if rec else 0.0,
+                    "description": rec["description"] if rec else "unclear",
+                    "bbox": it.get("bbox"),
+                    "confidence": it.get("confidence"),
                 }
             )
         reasons_saved: list[str] = []
+        if pos == 0 or (tsec - last_img_saved_sec) >= 2.0:
+            reasons_saved.append("2s periodic interval")
+        if fid in first_appearance_fids:
+            reasons_saved.append(f"First appearance (#{', #'.join(first_appearance_fids[fid][:3])})")
+        if fid in best_frame_ids:
+            reasons_saved.append(f"Clearest view (Track #{best_frame_ids[fid]})")
+        if fid in activity_change_fids:
+            reasons_saved.append(f"Activity change (#{', #'.join(activity_change_fids[fid][:3])})")
+        if fid in rule_passed_fids:
+            reasons_saved.append("Rule passed")
+        if fid in exit_fids:
+            reasons_saved.append(f"Exit (#{', #'.join(exit_fids[fid][:3])})")
         if pos == peak_history_idx and hitem["obj_count"] > 0:
             reasons_saved.append("Peak object count")
-        if fid in best_frame_ids:
-            reasons_saved.append(f"Best frame for Track #{best_frame_ids[fid]}")
         if fid in km_frame_ids:
-            reasons_saved.append("Key-moment sequence frame")
-        if not reasons_saved and objs:
-            reasons_saved.append("Sampled frame with detections")
-        if not reasons_saved:
-            reasons_saved.append("Sampled timeline frame")
+            reasons_saved.append("Key-moment sequence")
 
-        thumb_p = fidx_dir / f"{fid}.jpg"
-        cv2.imwrite(str(thumb_p), hitem["annotated_bgr"])
+        should_save_image = bool(reasons_saved)
+        if should_save_image:
+            thumb_p = fidx_dir / f"{fid}.jpg"
+            cv2.imwrite(str(thumb_p), hitem["annotated_bgr"])
+            last_img_saved_sec = tsec
+            images_saved_count += 1
+            for r_lbl in reasons_saved:
+                reason_counts[r_lbl.split(" (")[0]] += 1
+            thumb_path_str = str(thumb_p)
+            thumb_url_str = f"/api/upload-runs/{run_id}/frame-thumb/{fid}"
+        else:
+            reasons_saved.append("Sampled frame detections")
+            thumb_path_str = ""
+            thumb_url_str = ""
+
         frame_index.append(
             {
                 "video_id": resolved_video_id,
                 "frame_id": fid,
                 "time": hitem["time"],
-                "time_seconds": hitem["time_seconds"],
+                "time_seconds": tsec,
+                "frame_width": width,
+                "frame_height": height,
                 "objects": objs,
                 "object_count": len(objs),
                 "why_saved": "; ".join(reasons_saved),
-                "important": bool(
-                    (pos == peak_history_idx and hitem["obj_count"] > 0)
-                    or fid in best_frame_ids
-                    or fid in km_frame_ids
-                ),
-                "thumbnail_path": str(thumb_p),
-                "thumbnail_url": f"/api/upload-runs/{run_id}/frame-thumb/{fid}",
+                "image_saved": should_save_image,
+                "important": should_save_image,
+                "thumbnail_path": thumb_path_str,
+                "thumbnail_url": thumb_url_str,
             }
         )
 
@@ -1277,13 +1395,15 @@ def analyze_uploaded_drone_video(
         "run_id": run_id,
         "video_id": resolved_video_id,
         "video_name": src.name,
-        "model": f"{cfg.model_repo} (best.pt, imgsz={cfg.imgsz}, person_conf={cfg.person_conf}, vehicle_conf={cfg.vehicle_conf}, 2x2 tiled + ByteTrack)",
+        "model": f"{cfg.model_repo} (best.pt, imgsz={cfg.imgsz}, person_conf={cfg.person_conf}, vehicle_conf={cfg.vehicle_conf}, 2x2 tiled + {'BoT-SORT+GMC' if tracker_type.lower() == 'botsort' else 'ByteTrack'})",
         "model_classes": model_classes,
         "location": clean_location,
         "start_time": clean_start_time or "unknown",
         "altitude": clean_altitude,
         "counts": {
             "frames_processed": processed_frames,
+            "frame_images_saved": images_saved_count,
+            "frame_save_reasons": dict(reason_counts),
             "total_detections": total_detections,
             "boxes_before_nms": boxes_before_nms,
             "boxes_after_nms": boxes_after_nms,

@@ -115,3 +115,68 @@ def test_decision_report_alert_no_alert_and_low_ecs() -> None:
     assert res_low_ecs["alerts"] == []
     assert len(res_low_ecs["weak_evidence_logs"]) == 1
     assert any("weak evidence" in s.lower() for s in res_low_ecs["decision_report"]["sentences"])
+
+
+def test_rule_d_requires_nearby_and_overlapping_window_and_not_met_status() -> None:
+    # Two running people far apart (not nearby) & disjoint time windows -> NO Rule D alert
+    res_disjoint = evaluate_upload_alerts(
+        "VID-D1",
+        [
+            {
+                "video_id": "VID-D1", "track_id": "1", "type": "person", "colour": "unclear",
+                "activity": "running", "movement": "running", "is_wandering": False,
+                "first_seen": "00:00.0", "last_seen": "00:04.0",
+                "first_seen_seconds": 0.0, "last_seen_seconds": 4.0,
+                "duration": 4.0, "visits": 1, "nearby": [], "nearby_track_ids": [],
+                "location": "unknown", "altitude": "unknown", "start_time": "unknown",
+                "mean_confidence": 0.8, "majority_class_share": 1.0, "mean_box_height": 64.0,
+                "frame_ids": ["F0001"], "best_frame": "F0001",
+            },
+            {
+                "video_id": "VID-D1", "track_id": "2", "type": "person", "colour": "unclear",
+                "activity": "running", "movement": "running", "is_wandering": False,
+                "first_seen": "00:10.0", "last_seen": "00:14.0",
+                "first_seen_seconds": 10.0, "last_seen_seconds": 14.0,
+                "duration": 4.0, "visits": 1, "nearby": [], "nearby_track_ids": [],
+                "location": "unknown", "altitude": "unknown", "start_time": "unknown",
+                "mean_confidence": 0.8, "majority_class_share": 1.0, "mean_box_height": 64.0,
+                "frame_ids": ["F0050"], "best_frame": "F0050",
+            },
+        ],
+    )
+    assert res_disjoint["alerts"] == []
+    eval_by_rule = {e["rule"]: e for e in res_disjoint["decision_report"]["rule_evaluations"]}
+    assert eval_by_rule["A"]["status"] == "not checked"
+    assert eval_by_rule["A"]["sps"] == "-"
+    assert eval_by_rule["A"]["ecs"] == "-"
+    assert eval_by_rule["D"]["status"] == "not met"
+
+    # Two running people nearby & overlapping 00:12.0-00:18.0 -> Rule D alert for that window
+    res_group = evaluate_upload_alerts(
+        "VID-D2",
+        [
+            {
+                "video_id": "VID-D2", "track_id": "10", "type": "person", "colour": "dark",
+                "activity": "running", "movement": "running", "is_wandering": False,
+                "first_seen": "00:10.0", "last_seen": "00:18.0",
+                "first_seen_seconds": 10.0, "last_seen_seconds": 18.0,
+                "duration": 8.0, "visits": 1, "nearby": ["person #11"], "nearby_track_ids": ["11"],
+                "location": "parking", "altitude": "20", "start_time": "14:00",
+                "mean_confidence": 0.8, "majority_class_share": 1.0, "mean_box_height": 64.0,
+                "frame_ids": ["F0010"], "best_frame": "F0010",
+            },
+            {
+                "video_id": "VID-D2", "track_id": "11", "type": "person", "colour": "blue",
+                "activity": "running", "movement": "running", "is_wandering": False,
+                "first_seen": "00:12.0", "last_seen": "00:20.0",
+                "first_seen_seconds": 12.0, "last_seen_seconds": 20.0,
+                "duration": 8.0, "visits": 1, "nearby": ["person #10"], "nearby_track_ids": ["10"],
+                "location": "parking", "altitude": "20", "start_time": "14:00",
+                "mean_confidence": 0.8, "majority_class_share": 1.0, "mean_box_height": 64.0,
+                "frame_ids": ["F0012"], "best_frame": "F0012",
+            },
+        ],
+    )
+    assert len(res_group["alerts"]) == 1
+    assert res_group["alerts"][0]["first_seen"] == "00:12.0"
+    assert res_group["alerts"][0]["last_seen"] == "00:18.0"

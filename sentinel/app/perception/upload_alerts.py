@@ -238,6 +238,8 @@ def evaluate_upload_alerts(
         tid = str(tr["track_id"])
         tp = str(tr.get("type", "")).lower()
         dur = float(tr.get("duration", 0.0))
+        if dur < 1.0:
+            continue
         loc = str(tr.get("location", "unknown"))
         loc_l = loc.lower()
         st = tr.get("start_time")
@@ -343,40 +345,117 @@ def evaluate_upload_alerts(
                 recommended_action="Check vehicle entry log and authorization.",
             )
 
-    # Rule D group: 2+ nearby people running together for >= 2 s (highest SPS, lowest ECS)
-    if len(running_candidates) >= int(rcfg.get("D_running_together_min_people", 2)):
-        grp_ids = sorted(str(item["tr"]["track_id"]) for item in running_candidates)
-        grp_key = "+".join(grp_ids)
-        highest_sps = max(item["scores"][1] for item in running_candidates)
-        highest_cur_sps = max(item["scores"][0] for item in running_candidates)
-        lowest_ecs = min(item["scores"][2] for item in running_candidates)
-        best_sps_item = max(running_candidates, key=lambda x: x["scores"][1])
-        low_ecs_item = min(running_candidates, key=lambda x: x["scores"][2])
-        any_disagree = any(item["disagrees"] for item in running_candidates)
-        all_fids = [
-            fid
-            for item in running_candidates
-            for fid in (item["tr"].get("frame_ids") or [])
-        ]
-        _record_alert(
-            rule="D",
-            obj_key=grp_key,
-            track_ids=grp_ids,
-            obj_label="person (group)",
-            colour=", ".join(str(item["tr"].get("colour", "unclear")) for item in running_candidates),
-            first_seen=min(str(item["tr"].get("first_seen", "00:00.0")) for item in running_candidates),
-            last_seen=max(str(item["tr"].get("last_seen", "00:00.0")) for item in running_candidates),
-            frame_ids=all_fids,
-            snapshot=best_sps_item["tr"].get("best_frame_url"),
-            cur_sps=highest_cur_sps,
-            peak_sps=highest_sps,
-            ecs=lowest_ecs,
-            sps_terms=best_sps_item["scores"][3],
-            ecs_terms=low_ecs_item["scores"][4],
-            reason=f"{len(grp_ids)} nearby people (#{', #'.join(grp_ids)}) running together.",
-            recommended_action="Dispatch immediate review of running group frames.",
-            force_review=any_disagree,
-        )
+    # Rule D group: 2+ nearby people running together in the same time window for >= 2 s
+    def _mmss_to_s(val: Any, fallback: float = 0.0) -> float:
+        try:
+            parts = str(val).strip().split(":")
+            if len(parts) == 2:
+                return int(parts[0]) * 60 + float(parts[1])
+        except Exception:
+            pass
+        return fallback
+
+    def _s_to_mmss(sec: float) -> str:
+        sec = max(0.0, float(sec))
+        m = int(sec // 60)
+        s = sec - m * 60
+        return f"{m:02d}:{s:04.1f}"
+
+    d_min_people = int(rcfg.get("D_running_together_min_people", 2))
+    d_min_sec = float(rcfg.get("D_running_together_min_seconds", 2.0))
+    if len(running_candidates) >= d_min_people:
+        n_cand = len(running_candidates)
+        adj: list[list[int]] = [[] for _ in range(n_cand)]
+        for i in range(n_cand):
+            tr_i = running_candidates[i]["tr"]
+            tid_i = str(tr_i["track_id"])
+            s_i = float(tr_i.get("first_seen_seconds", _mmss_to_s(tr_i.get("first_seen"), 0.0)))
+            e_i = float(tr_i.get("last_seen_seconds", _mmss_to_s(tr_i.get("last_seen"), float(tr_i.get("duration", 0.0)))))
+            nb_ids_i = set(str(x) for x in (tr_i.get("nearby_track_ids") or []))
+            has_nb_field_i = "nearby_track_ids" in tr_i
+            for j in range(i + 1, n_cand):
+                tr_j = running_candidates[j]["tr"]
+                tid_j = str(tr_j["track_id"])
+                s_j = float(tr_j.get("first_seen_seconds", _mmss_to_s(tr_j.get("first_seen"), 0.0)))
+                e_j = float(tr_j.get("last_seen_seconds", _mmss_to_s(tr_j.get("last_seen"), float(tr_j.get("duration", 0.0)))))
+                nb_ids_j = set(str(x) for x in (tr_j.get("nearby_track_ids") or []))
+                has_nb_field_j = "nearby_track_ids" in tr_j
+
+                overlap_s = min(e_i, e_j) - max(s_i, s_j)
+                if overlap_s < min(1.0, d_min_sec):
+                    continue
+                if has_nb_field_i or has_nb_field_j:
+                    if not (tid_j in nb_ids_i or tid_i in nb_ids_j):
+                        continue
+                adj[i].append(j)
+                adj[j].append(i)
+
+        visited = [False] * n_cand
+        for i in range(n_cand):
+            if visited[i]:
+                continue
+            comp_idx: list[int] = []
+            stack = [i]
+            visited[i] = True
+            while stack:
+                cur = stack.pop()
+                comp_idx.append(cur)
+                for nxt in adj[cur]:
+                    if not visited[nxt]:
+                        visited[nxt] = True
+                        stack.append(nxt)
+            if len(comp_idx) < d_min_people:
+                continue
+            comp = [running_candidates[k] for k in comp_idx]
+            grp_ids = sorted(str(item["tr"]["track_id"]) for item in comp)
+            grp_key = "+".join(grp_ids)
+            highest_sps = max(item["scores"][1] for item in comp)
+            highest_cur_sps = max(item["scores"][0] for item in comp)
+            lowest_ecs = min(item["scores"][2] for item in comp)
+            best_sps_item = max(comp, key=lambda x: x["scores"][1])
+            low_ecs_item = min(comp, key=lambda x: x["scores"][2])
+            any_disagree = any(item["disagrees"] for item in comp)
+            all_fids = [
+                fid
+                for item in comp
+                for fid in (item["tr"].get("frame_ids") or [])
+            ]
+            win_start = max(
+                float(item["tr"].get("first_seen_seconds", _mmss_to_s(item["tr"].get("first_seen"), 0.0)))
+                for item in comp
+            )
+            win_end = min(
+                float(item["tr"].get("last_seen_seconds", _mmss_to_s(item["tr"].get("last_seen"), float(item["tr"].get("duration", 0.0)))))
+                for item in comp
+            )
+            if win_end <= win_start:
+                win_start = min(
+                    float(item["tr"].get("first_seen_seconds", _mmss_to_s(item["tr"].get("first_seen"), 0.0)))
+                    for item in comp
+                )
+                win_end = max(
+                    float(item["tr"].get("last_seen_seconds", _mmss_to_s(item["tr"].get("last_seen"), float(item["tr"].get("duration", 0.0)))))
+                    for item in comp
+                )
+            _record_alert(
+                rule="D",
+                obj_key=grp_key,
+                track_ids=grp_ids,
+                obj_label="person (group)",
+                colour=", ".join(str(item["tr"].get("colour", "unclear")) for item in comp),
+                first_seen=_s_to_mmss(win_start),
+                last_seen=_s_to_mmss(win_end),
+                frame_ids=all_fids,
+                snapshot=best_sps_item["tr"].get("best_frame_url"),
+                cur_sps=highest_cur_sps,
+                peak_sps=highest_sps,
+                ecs=lowest_ecs,
+                sps_terms=best_sps_item["scores"][3],
+                ecs_terms=low_ecs_item["scores"][4],
+                reason=f"{len(grp_ids)} nearby people (#{', #'.join(grp_ids)}) running together.",
+                recommended_action="Dispatch immediate review of running group frames.",
+                force_review=any_disagree,
+            )
 
     sorted_alerts = sorted(
         alerts_by_key.values(),
@@ -410,14 +489,14 @@ def evaluate_upload_alerts(
     elif not any_time_known and tracks:
         rule_evaluations.append({
             "rule": "A", "status": "not checked", "required_value": f">= {a_req:.0f} s at night (22:00-06:00)",
-            "actual_value": "time is unknown", "object_id": "none", "time": "unknown", "sps": 0.0, "ecs": 0.0,
+            "actual_value": "time is unknown", "object_id": "none", "time": "unknown", "sps": "-", "ecs": "-",
         })
     else:
         best_p = max(people_tracks, key=lambda t: float(t.get("duration", 0.0)), default=None)
         dur_v = float(best_p.get("duration", 0.0)) if best_p else 0.0
         ps, _, pe, _, _ = _track_scores(best_p) if best_p else (0.0, 0.0, 0.0, {}, {})
         rule_evaluations.append({
-            "rule": "A", "status": "failed", "required_value": f">= {a_req:.0f} s at night (22:00-06:00)",
+            "rule": "A", "status": "not met", "required_value": f">= {a_req:.0f} s at night (22:00-06:00)",
             "actual_value": f"Longest person at night was {dur_v:.1f} s" if best_p and _is_night(best_p.get("start_time"), night_start, night_end) else "No person during night hours",
             "object_id": f"#{best_p['track_id']}" if best_p else "none",
             "time": f"{best_p.get('first_seen')}->{best_p.get('last_seen')}" if best_p else "none",
@@ -436,7 +515,7 @@ def evaluate_upload_alerts(
     elif not any_loc_known and tracks:
         rule_evaluations.append({
             "rule": "B", "status": "not checked", "required_value": f">= {b_req:.0f} s at gate/restricted",
-            "actual_value": "location is unknown", "object_id": "none", "time": "unknown", "sps": 0.0, "ecs": 0.0,
+            "actual_value": "location is unknown", "object_id": "none", "time": "unknown", "sps": "-", "ecs": "-",
         })
     else:
         gate_p = [
@@ -447,7 +526,7 @@ def evaluate_upload_alerts(
         dur_v = float(best_gp.get("duration", 0.0)) if best_gp else 0.0
         ps, _, pe, _, _ = _track_scores(best_gp) if best_gp else (0.0, 0.0, 0.0, {}, {})
         rule_evaluations.append({
-            "rule": "B", "status": "failed", "required_value": f">= {b_req:.0f} s at gate/restricted",
+            "rule": "B", "status": "not met", "required_value": f">= {b_req:.0f} s at gate/restricted",
             "actual_value": f"Longest person at gate/restricted was {dur_v:.1f} s" if best_gp else "No person at gate/restricted location",
             "object_id": f"#{best_gp['track_id']}" if best_gp else "none",
             "time": f"{best_gp.get('first_seen')}->{best_gp.get('last_seen')}" if best_gp else "none",
@@ -472,7 +551,7 @@ def evaluate_upload_alerts(
         dur_v = float(best_np.get("duration", 0.0)) if best_np else 0.0
         ps, _, pe, _, _ = _track_scores(best_np) if best_np else (0.0, 0.0, 0.0, {}, {})
         rule_evaluations.append({
-            "rule": "C", "status": "failed", "required_value": f">= {c_req:.0f} s near vehicle",
+            "rule": "C", "status": "not met", "required_value": f">= {c_req:.0f} s near vehicle",
             "actual_value": f"Longest time near a vehicle was {dur_v:.1f} s (needs {c_req:.0f} s)" if best_np else "No person observed near a vehicle",
             "object_id": f"#{best_np['track_id']}" if best_np else "none",
             "time": f"{best_np.get('first_seen')}->{best_np.get('last_seen')}" if best_np else "none",
@@ -491,7 +570,7 @@ def evaluate_upload_alerts(
         })
     else:
         rule_evaluations.append({
-            "rule": "D", "status": "failed", "required_value": f">= {d_req_p} people running >= {d_req_s:.0f} s",
+            "rule": "D", "status": "not met", "required_value": f">= {d_req_p} people running >= {d_req_s:.0f} s",
             "actual_value": f"Found {len(running_candidates)} running person track(s) (needs {d_req_p})",
             "object_id": ",".join(f"#{x['tr']['track_id']}" for x in running_candidates) or "none",
             "time": "none", "sps": 0.0, "ecs": 0.0,
@@ -511,7 +590,7 @@ def evaluate_upload_alerts(
         vis_v = int(best_v.get("visits", 0)) if best_v else 0
         ps, _, pe, _, _ = _track_scores(best_v) if best_v else (0.0, 0.0, 0.0, {}, {})
         rule_evaluations.append({
-            "rule": "E", "status": "failed", "required_value": f">= {e_req} visits",
+            "rule": "E", "status": "not met", "required_value": f">= {e_req} visits",
             "actual_value": f"Highest vehicle visits was {vis_v} (needs {e_req})" if best_v else "No vehicle tracks observed",
             "object_id": f"#{best_v['track_id']}" if best_v else "none",
             "time": f"{best_v.get('first_seen')}->{best_v.get('last_seen')}" if best_v else "none",
@@ -538,7 +617,7 @@ def evaluate_upload_alerts(
         misses = [
             f"Rule {e['rule']}: {e['actual_value']}."
             for e in rule_evaluations
-            if e["status"] == "failed"
+            if e["status"] == "not met"
         ]
         not_chk = [
             f"Rule {e['rule']}: not checked ({e['actual_value']})."

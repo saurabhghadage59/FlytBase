@@ -107,6 +107,8 @@ export default function App() {
   const [frameSearch, setFrameSearch] = useState<string>("");
   const [frameImportantOnly, setFrameImportantOnly] = useState<boolean>(true);
   const [ftsResults, setFtsResults] = useState<{ query: string; matches: any[]; message: string } | null>(null);
+  const [modalFrameId, setModalFrameId] = useState<string | null>(null);
+  const [highlightedTrackId, setHighlightedTrackId] = useState<string | null>(null);
   const realVideoContainerRef = useRef<HTMLDivElement | null>(null);
   const realVideoPlayerRef = useRef<HTMLVideoElement | null>(null);
 
@@ -1187,6 +1189,7 @@ export default function App() {
           {/* BELOW: ALERTS AND ANALYSIS (HIDDEN UNTIL ANALYSIS COMPLETES) */}
           {!realLoading && realResult && (() => {
             const actLog: any[] = realResult.activity_log || [];
+            const actByTidMap = new Map(actLog.map((r: any) => [String(r.track_id), r]));
             const peopleTracks = actLog.filter((r) => r.type === "person").length;
             const bikeTracks = actLog.filter((r) => r.type === "bike" || r.type === "bicycle").length;
             const carTracks = actLog.filter((r) => r.type === "car" || r.type === "van").length;
@@ -1278,13 +1281,22 @@ export default function App() {
                 .split(",")
                 .map((s) => s.trim())
                 .filter(Boolean);
-              if (parts.length === 0) return "unclear";
               const known = Array.from(
-                new Set(parts.filter((p) => p.toLowerCase() !== "unclear" && p.toLowerCase() !== "unknown"))
+                new Set(parts.filter((p) => !["unclear", "unknown", ""].includes(p.toLowerCase())))
               );
-              const unclearCount = parts.filter((p) => p.toLowerCase() === "unclear" || p.toLowerCase() === "unknown").length;
-              if (known.length === 0) return "unclear";
-              return unclearCount > 0 ? `${known.join(", ")} (+${unclearCount} unclear)` : known.join(", ");
+              return known.length > 0 ? known.join(", ") : "";
+            };
+
+            const alertPlainTitle = (al: any) => {
+              const trs = String(al.timeRange || "").replace(/\s*→\s*|\s*->\s*/g, "-");
+              const rawIds = String(al.objectId || "").split("(")[0].split(",").filter((x) => x.trim());
+              const cnt = rawIds.length || 1;
+              if (al.rule === "D") return `Possible group running - ${cnt} people, ${trs}`;
+              if (al.rule === "A") return `Person at night - ${trs}`;
+              if (al.rule === "B") return `Person at gate or restricted area - ${trs}`;
+              if (al.rule === "C") return `Person near vehicle - ${trs}`;
+              if (al.rule === "E") return `Repeat vehicle visits - ${trs}`;
+              return `${ruleLabel(al.rule)} - ${trs}`;
             };
 
             const formatObjectIds = (raw: string, maxShow = 4) => {
@@ -1406,7 +1418,7 @@ export default function App() {
                                 <div className="relative shrink-0 group">
                                   <img
                                     src={al.snapshot}
-                                    alt={objInfo.short}
+                                    alt={alertPlainTitle(al)}
                                     className="w-40 h-24 object-cover rounded-lg border border-slate-700 group-hover:border-sky-400 transition"
                                   />
                                   <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/75 text-[9px] text-slate-200 font-mono">
@@ -1416,15 +1428,17 @@ export default function App() {
                               )}
                               <div className="flex-1 space-y-2 text-xs min-w-0">
                                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                                  <span className="font-semibold text-slate-100 text-sm" title={objInfo.full}>
-                                    {objInfo.short}
+                                  <span className="font-semibold text-slate-100 text-sm">
+                                    {alertPlainTitle(al)}
                                   </span>
-                                  <span className="text-[11px] text-slate-400">
-                                    Colours: <span className="text-slate-300">{colourSummary}</span>
-                                  </span>
+                                  {colourSummary && (
+                                    <span className="text-[11px] text-slate-400">
+                                      Observed colours: <span className="text-slate-200">{colourSummary}</span>
+                                    </span>
+                                  )}
                                 </div>
                                 <p className="text-slate-200 leading-relaxed">
-                                  {al.description}
+                                  <strong className="text-slate-300">Why:</strong> {al.description}
                                 </p>
                                 <div className="rounded-md bg-sky-500/10 border border-sky-500/20 px-3 py-1.5 text-[11px] text-sky-200">
                                   <strong className="text-sky-300">Recommended action:</strong> {al.recommended_action}
@@ -1454,18 +1468,20 @@ export default function App() {
                               </div>
                             </div>
 
-                            {/* Collapsible Score Breakdown */}
+                            {/* Collapsible Details: Track IDs, Colours & Score Breakdown */}
                             <details onClick={(e) => e.stopPropagation()} className="text-[11px] text-slate-400">
                               <summary className="cursor-pointer text-slate-300 hover:text-sky-300 select-none">
-                                View score breakdown &amp; all track IDs
+                                Details (track IDs, colours &amp; score breakdown)
                               </summary>
                               <div className="mt-2 space-y-2 rounded-lg bg-[#0A1120] p-3 border border-slate-800">
-                                {objInfo.count > 4 && (
-                                  <div className="text-[11px] text-slate-300">
-                                    <span className="text-slate-400">All tracks:</span>{" "}
-                                    <span className="font-mono">{objInfo.full}</span>
-                                  </div>
-                                )}
+                                <div className="text-[11px] text-slate-300">
+                                  <span className="text-slate-400">Track IDs:</span>{" "}
+                                  <span className="font-mono">{objInfo.full}</span>
+                                </div>
+                                <div className="text-[11px] text-slate-300">
+                                  <span className="text-slate-400">Raw colours:</span>{" "}
+                                  <span>{al.colour || "unclear"}</span>
+                                </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-[11px]">
                                   <div>
                                     <div className="text-[10px] uppercase text-orange-300/90 mb-1">SPS Terms</div>
@@ -1507,13 +1523,13 @@ export default function App() {
                   {realResult.decision_report && (() => {
                     const dr = realResult.decision_report;
                     const alertRaised = String(dr.headline || "").toLowerCase().includes("alert raised");
-                    const vlmSentences: string[] = Array.from(
-                      new Set(
-                        (realResult.key_moment_vlm?.log_sentences || []).map((s: string) =>
-                          String(s).replace(/,\s*\d{2}:\d{2}(\.\d+)?$/, "").trim()
-                        )
-                      )
-                    );
+                    const vlmCandidates: string[] = [
+                      ...(realResult.key_moment_vlm?.log_sentences || []),
+                      String(realResult.vlm_analysis?.summary || ""),
+                    ]
+                      .map((s: string) => String(s).replace(/,\s*\d{2}:\d{2}(\.\d+)?$/, "").trim())
+                      .filter((s: string) => s && !s.toLowerCase().includes("mixed unclear") && s.toLowerCase() !== "unclear");
+                    const geminiSceneSentence = vlmCandidates[0] || "";
                     return (
                       <div className="rounded-xl bg-[#060B16] border border-slate-800 p-4 space-y-3 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1538,9 +1554,9 @@ export default function App() {
                           ))}
                         </ul>
 
-                        {vlmSentences.length > 0 && (
+                        {geminiSceneSentence && (
                           <div className="rounded-lg bg-[#0A1120] border border-slate-800 px-3 py-2 text-[11px] text-sky-200">
-                            <strong className="text-sky-300">AI description:</strong> {vlmSentences.join("; ")}
+                            <strong className="text-sky-300">AI scene description:</strong> {geminiSceneSentence}
                           </div>
                         )}
 
@@ -1564,9 +1580,10 @@ export default function App() {
                               <tbody>
                                 {(dr.rule_evaluations || []).map((re: any) => {
                                   const objShort = formatObjectIds(String(re.object_id || "none"), 3);
-                                  const spsVal = Number(re.sps ?? 0);
-                                  const ecsVal = Number(re.ecs ?? 0);
-                                  const scoreText = spsVal === 0 && ecsVal === 0 ? "—" : `${spsVal.toFixed(2)} / ${ecsVal.toFixed(2)}`;
+                                  const isUnchecked = re.status === "not checked" || re.sps === "-" || re.ecs === "-";
+                                  const scoreText = isUnchecked
+                                    ? "-"
+                                    : `${Number(re.sps ?? 0).toFixed(2)} / ${Number(re.ecs ?? 0).toFixed(2)}`;
                                   return (
                                     <tr key={re.rule} className="border-b border-slate-800/50 last:border-b-0 hover:bg-slate-800/20">
                                       <td className="py-2 px-3 font-medium text-slate-200 whitespace-nowrap">
@@ -1663,9 +1680,19 @@ export default function App() {
                 {/* 4. FRAME INDEX */}
                 <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-amber-300">
-                      4. Frame Index ({indexedFrames.length} Frames)
-                    </span>
+                    <div className="space-y-0.5">
+                      <span className="text-xs font-semibold text-amber-300">
+                        4. Frame Index ({indexedFrames.length} Frames · {realResult.counts?.frame_images_saved ?? indexedFrames.filter((f: any) => f.image_saved !== false).length} images saved)
+                      </span>
+                      {realResult.counts?.frame_save_reasons && (
+                        <div className="text-[10px] text-slate-400">
+                          Saved for:{" "}
+                          {Object.entries(realResult.counts.frame_save_reasons)
+                            .map(([k, v]) => `${k} (${v})`)
+                            .join(" · ")}
+                        </div>
+                      )}
+                    </div>
                     <div className="flex items-center gap-2">
                       <label className="flex items-center gap-1 text-[11px] text-slate-300">
                         <input
@@ -1673,7 +1700,7 @@ export default function App() {
                           checked={frameImportantOnly}
                           onChange={(e) => setFrameImportantOnly(e.target.checked)}
                         />
-                        Important frames only
+                        Saved images only
                       </label>
                       <input
                         type="text"
@@ -1711,15 +1738,24 @@ export default function App() {
                       </div>
                     ) : (
                       <div className="space-y-2">
-                        <div className="text-[11px] text-emerald-300 font-mono">{ftsResults.message}</div>
+                        <div className="text-[11px] text-emerald-300 font-mono">{ftsResults.message} — click any result to inspect frame</div>
                         <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-3 max-h-[420px] overflow-y-auto">
                           {ftsResults.matches.map((m: any) => (
                             <button
                               key={m.frame_id}
-                              onClick={() => jumpRealVideoTo(m.time_seconds)}
+                              onClick={() => {
+                                setModalFrameId(m.frame_id);
+                                setHighlightedTrackId(m.track_id ? String(m.track_id) : null);
+                              }}
                               className="text-left rounded-lg bg-[#060B16] hover:border-sky-500/60 border border-emerald-500/40 overflow-hidden transition"
                             >
-                              <img src={m.thumbnail_url} alt={m.frame_id} className="w-full h-28 object-cover bg-black" />
+                              {m.thumbnail_url ? (
+                                <img src={m.thumbnail_url} alt={m.frame_id} className="w-full h-28 object-cover bg-black" />
+                              ) : (
+                                <div className="w-full h-28 bg-slate-900 flex items-center justify-center text-[10px] text-slate-500">
+                                  Detection metadata only
+                                </div>
+                              )}
                               <div className="p-2 space-y-1 text-[10px]">
                                 <div className="flex justify-between font-mono text-sky-300">
                                   <span>{m.frame_id}</span>
@@ -1740,14 +1776,23 @@ export default function App() {
                     {indexedFrames.map((fr: any) => (
                       <button
                         key={fr.frame_id}
-                        onClick={() => jumpRealVideoTo(fr.time_seconds)}
+                        onClick={() => {
+                          setModalFrameId(fr.frame_id);
+                          setHighlightedTrackId(null);
+                        }}
                         className="text-left rounded-lg bg-[#060B16] hover:border-sky-500/60 border border-slate-800 overflow-hidden transition"
                       >
-                        <img
-                          src={fr.thumbnail_url}
-                          alt={fr.frame_id}
-                          className="w-full h-28 object-cover bg-black"
-                        />
+                        {fr.thumbnail_url ? (
+                          <img
+                            src={fr.thumbnail_url}
+                            alt={fr.frame_id}
+                            className="w-full h-28 object-cover bg-black"
+                          />
+                        ) : (
+                          <div className="w-full h-28 bg-slate-900 flex items-center justify-center text-[10px] text-slate-500">
+                            {fr.object_count} detection(s)
+                          </div>
+                        )}
                         <div className="p-2 space-y-1 text-[10px]">
                           <div className="flex justify-between font-mono text-sky-300">
                             <span>{fr.frame_id}</span>
@@ -1763,6 +1808,178 @@ export default function App() {
                   </div>
                   )}
                 </div>
+
+                {/* LARGE FRAME VIEW MODAL */}
+                {modalFrameId && (() => {
+                  const allFrames: any[] = realResult.frame_index || [];
+                  const curIdx = allFrames.findIndex((f: any) => f.frame_id === modalFrameId);
+                  const fr = curIdx >= 0 ? allFrames[curIdx] : null;
+                  if (!fr) return null;
+                  const prevFr = curIdx > 0 ? allFrames[curIdx - 1] : null;
+                  const nextFr = curIdx >= 0 && curIdx < allFrames.length - 1 ? allFrames[curIdx + 1] : null;
+                  const frObjs: any[] = fr.objects || [];
+                  const fw = Number(fr.frame_width || 1280);
+                  const fh = Number(fr.frame_height || 720);
+                  const typeCounts: Record<string, number> = {};
+                  const actSet = new Set<string>();
+                  frObjs.forEach((o: any) => {
+                    typeCounts[o.type] = (typeCounts[o.type] || 0) + 1;
+                    if (o.activity && o.activity !== "unknown" && o.activity !== "unclear") actSet.add(o.activity);
+                  });
+                  const objSummary = Object.entries(typeCounts).map(([k, v]) => `${v} ${k}${v > 1 ? "s" : ""}`).join(", ");
+                  const sceneLines = [
+                    `Frame ${fr.frame_id} captured at ${fr.time} (${fr.time_seconds}s) in ${realResult.location || "unknown location"}.`,
+                    frObjs.length > 0
+                      ? `Detected ${frObjs.length} tracked object(s): ${objSummary}.`
+                      : "No tracked objects were detected in this sampled frame.",
+                    actSet.size > 0
+                      ? `Observed activities include ${Array.from(actSet).slice(0, 4).join(", ")}.`
+                      : `Saved reason: ${fr.why_saved || "Sampled frame"}.`,
+                  ];
+                  return (
+                    <div
+                      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+                      onClick={() => setModalFrameId(null)}
+                    >
+                      <div
+                        className="w-full max-w-6xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-700 bg-[#0A1120] p-5 space-y-4 shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                          <div className="flex items-center gap-3">
+                            <span className="px-2.5 py-1 rounded bg-sky-500/20 text-sky-300 font-mono text-xs font-semibold">
+                              {fr.frame_id}
+                            </span>
+                            <span className="font-mono text-xs text-slate-300">{fr.time} ({fr.time_seconds}s)</span>
+                            <span className="text-[11px] text-amber-300/90">{fr.why_saved}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              disabled={!prevFr}
+                              onClick={() => { if (prevFr) { setModalFrameId(prevFr.frame_id); setHighlightedTrackId(null); } }}
+                              className="px-3 py-1 rounded border border-slate-700 bg-[#060B16] text-xs text-slate-200 disabled:opacity-40 hover:border-sky-500"
+                            >
+                              ← Previous
+                            </button>
+                            <button
+                              disabled={!nextFr}
+                              onClick={() => { if (nextFr) { setModalFrameId(nextFr.frame_id); setHighlightedTrackId(null); } }}
+                              className="px-3 py-1 rounded border border-slate-700 bg-[#060B16] text-xs text-slate-200 disabled:opacity-40 hover:border-sky-500"
+                            >
+                              Next →
+                            </button>
+                            <button
+                              onClick={() => {
+                                jumpRealVideoTo(fr.time_seconds);
+                                setModalFrameId(null);
+                              }}
+                              className="px-3 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs"
+                            >
+                              ▶ Play from here
+                            </button>
+                            <button
+                              onClick={() => setModalFrameId(null)}
+                              className="px-3 py-1 rounded border border-slate-700 bg-[#060B16] text-xs text-slate-300 hover:text-white"
+                            >
+                              Close ✕
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid lg:grid-cols-12 gap-4 items-start">
+                          <div className="lg:col-span-7 space-y-3">
+                            <div className="relative rounded-xl overflow-hidden border border-slate-800 bg-black">
+                              {fr.thumbnail_url ? (
+                                <img src={fr.thumbnail_url} alt={fr.frame_id} className="w-full h-auto block" />
+                              ) : (
+                                <div className="aspect-video flex items-center justify-center text-xs text-slate-400">
+                                  Image not saved for this sampled frame (detection boxes shown below)
+                                </div>
+                              )}
+                              <svg
+                                viewBox={`0 0 ${fw} ${fh}`}
+                                className="absolute inset-0 w-full h-full pointer-events-none"
+                                preserveAspectRatio="none"
+                              >
+                                {frObjs.map((o: any) => {
+                                  if (!Array.isArray(o.bbox) || o.bbox.length < 4) return null;
+                                  const [x1, y1, x2, y2] = o.bbox;
+                                  const isHl = highlightedTrackId === String(o.track_id);
+                                  const strokeCol = isHl ? "#38bdf8" : "#22c55e";
+                                  return (
+                                    <g key={o.track_id}>
+                                      <rect
+                                        x={x1}
+                                        y={y1}
+                                        width={Math.max(4, x2 - x1)}
+                                        height={Math.max(4, y2 - y1)}
+                                        fill={isHl ? "rgba(56,189,248,0.18)" : "none"}
+                                        stroke={strokeCol}
+                                        strokeWidth={isHl ? 5 : 2}
+                                      />
+                                      <text
+                                        x={x1 + 4}
+                                        y={Math.max(18, y1 - 6)}
+                                        fill={strokeCol}
+                                        fontSize={isHl ? 22 : 16}
+                                        fontWeight="bold"
+                                      >
+                                        {o.type} #{o.track_id}
+                                      </text>
+                                    </g>
+                                  );
+                                })}
+                              </svg>
+                            </div>
+                            <div className="rounded-xl bg-[#060B16] border border-slate-800 p-3.5 text-xs text-slate-200 space-y-1">
+                              <div className="text-[10px] uppercase tracking-wider text-sky-300 font-semibold">
+                                Scene Summary
+                              </div>
+                              <p className="leading-relaxed">{sceneLines.join(" ")}</p>
+                            </div>
+                          </div>
+
+                          <div className="lg:col-span-5 rounded-xl bg-[#060B16] border border-slate-800 p-3.5 space-y-2.5 max-h-[65vh] overflow-y-auto">
+                            <div className="text-xs font-semibold text-slate-200">
+                              Tracked Objects in Frame ({frObjs.length}) — click to highlight box
+                            </div>
+                            {frObjs.length === 0 ? (
+                              <div className="text-xs text-slate-400">No objects tracked in this frame.</div>
+                            ) : (
+                              frObjs.map((o: any) => {
+                                const rec = actByTidMap.get(String(o.track_id)) || {};
+                                const isHl = highlightedTrackId === String(o.track_id);
+                                const col = o.colour && o.colour !== "unclear" ? o.colour : "";
+                                const desc = o.description && o.description !== "unclear" ? o.description : (rec.description && rec.description !== "unclear" ? rec.description : "");
+                                const durVal = o.duration ?? rec.duration ?? 0;
+                                return (
+                                  <button
+                                    key={o.track_id}
+                                    onClick={() => setHighlightedTrackId(isHl ? null : String(o.track_id))}
+                                    className={`w-full text-left rounded-lg border p-2.5 text-xs space-y-1 transition ${
+                                      isHl
+                                        ? "border-sky-400 bg-sky-950/30"
+                                        : "border-slate-800 bg-[#0A1120] hover:border-slate-600"
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-semibold text-slate-100">
+                                        {col ? `${col} ` : ""}{o.type} <span className="font-mono text-sky-300">#{o.track_id}</span>
+                                      </span>
+                                      <span className="font-mono text-[10px] text-slate-400">{durVal}s</span>
+                                    </div>
+                                    <div className="text-[11px] text-emerald-300">Activity: {o.activity}</div>
+                                    {desc && <div className="text-[11px] text-slate-300">{desc}</div>}
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })()}
