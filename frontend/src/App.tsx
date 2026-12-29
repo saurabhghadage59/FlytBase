@@ -1246,6 +1246,29 @@ export default function App() {
                   </div>
                 ))
               )}
+              {(realResult?.key_moment_alerts?.length ?? 0) > 0 && (
+                <div className="pt-2 border-t border-slate-800 space-y-2">
+                  <div className="text-[10px] font-bold uppercase text-amber-300">
+                    Key-Moment Behavioral Alerts ({realResult?.key_moment_alerts?.length})
+                  </div>
+                  {(realResult?.key_moment_alerts || []).map((ka: any, idx: number) => (
+                    <div key={idx} className="rounded-lg bg-amber-950/25 border border-amber-500/40 p-2.5 space-y-1">
+                      <div className="flex items-center justify-between font-semibold text-amber-200">
+                        <span>{ka.rule} · {ka.severity?.toUpperCase()}</span>
+                        <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${ka.needs_review ? "bg-rose-500/20 text-rose-300" : "bg-emerald-500/20 text-emerald-300"}`}>
+                          {ka.status}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-100">{ka.description}</div>
+                      <div className="text-[11px] text-slate-300"><strong>Reason:</strong> {ka.reason}</div>
+                      <div className="text-[11px] text-sky-200"><strong>Recommended Action:</strong> {ka.recommended_action}</div>
+                      <div className="text-[10px] font-mono text-slate-400">
+                        Frames: {(ka.frames || []).join(", ")}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Vision Model (Full Frame + Crops: People First) */}
@@ -1288,6 +1311,18 @@ export default function App() {
                       <div className="text-slate-500">No tracked vehicles described.</div>
                     )}
                   </div>
+                  {(realResult?.key_moment_vlm?.log_sentences?.length ?? 0) > 0 && (
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-sky-300 mb-1">
+                        4-Frame Key-Moment Logs ({(realResult?.key_moment_vlm?.frames || []).join(", ")})
+                      </div>
+                      {(realResult?.key_moment_vlm?.log_sentences || []).map((s: string, i: number) => (
+                        <div key={i} className="rounded bg-[#060B16] border border-slate-800 px-2.5 py-1.5 mb-1 text-slate-100 font-mono">
+                          {s}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {realResult.vlm_analysis.relations?.length > 0 && (
                     <div>
                       <div className="text-[10px] font-bold uppercase text-amber-300 mb-1">People–Vehicle Relations</div>

@@ -124,3 +124,27 @@ upload_security_scoring:
   repeat_gap_seconds: 2.0
   night_start_hour: 22
   night_end_hour: 6
+
+key_moment_rules:
+  standing_max_speed_px_s: 15.0
+  running_min_speed_px_s: 55.0
+  parked_proximity_px: 160.0
+  parked_min_dwell_seconds: 20.0
+  night_start_hour: 22
+  night_end_hour: 6
+  rules:
+    running_together:
+      min_people: 2
+      severity: high
+      description: "2 or more people running together"
+      recommended_action: "Dispatch immediate patrol and review all 4 key-moment frames."
+    person_around_parked_vehicle:
+      min_dwell_seconds: 20.0
+      severity: medium
+      description: "Person around a parked vehicle for over 20 s"
+      recommended_action: "Verify authorization of person near parked vehicle across frames."
+    person_night_activity:
+      activities: ["standing", "walking"]
+      severity: medium
+      description: "Person standing or walking at night (22:00-06:00)"
+      recommended_action: "Monitor person movement and verify nighttime access."

@@ -30,6 +30,12 @@ import yaml
 from dotenv import load_dotenv
 
 from sentinel.app.config import PROJECT_ROOT
+from sentinel.app.perception.key_moment_vlm import (
+    KeyMomentObservation,
+    analyze_key_moment_4frames,
+    compute_track_speed_px_s,
+    evaluate_key_moment_alerts,
+)
 
 logger = logging.getLogger("sentinel.perception.visdrone_upload")
 
@@ -449,6 +455,7 @@ class _TrackAccumulator:
     last_frame_id: str = ""
     frame_ids: list[str] = field(default_factory=list)
     seen_secs: list[float] = field(default_factory=list)
+    positions: list[tuple[float, float, float]] = field(default_factory=list)
     max_conf: float = 0.0
 
 
@@ -564,6 +571,9 @@ def analyze_uploaded_drone_video(
         frame_idx = 0
         best_vlm_frame: np.ndarray | None = None
         best_vlm_items: list[dict[str, Any]] = []
+        annotated_history: list[dict[str, Any]] = []
+        peak_history_idx = 0
+        peak_obj_count = 0
 
         try:
             while True:
@@ -610,6 +620,7 @@ def analyze_uploaded_drone_video(
                         if not acc.frame_ids or acc.frame_ids[-1] != frame_id:
                             acc.frame_ids.append(frame_id)
                         acc.seen_secs.append(rel_sec)
+                        acc.positions.append((rel_sec, (x1 + x2) / 2.0, (y1 + y2) / 2.0))
                         acc.max_conf = max(acc.max_conf, conf_val)
 
                         frame_items.append(
@@ -647,6 +658,22 @@ def analyze_uploaded_drone_video(
                         (245, 245, 245),
                         2,
                     )
+                    frame_time_lbl = (
+                        _add_hhmm(clean_start_time, rel_sec)
+                        if clean_start_time is not None
+                        else _fmt_rel_seconds(rel_sec)
+                    )
+                    annotated_history.append(
+                        {
+                            "frame_id": frame_id,
+                            "time": frame_time_lbl,
+                            "annotated_bgr": annotated.copy(),
+                            "obj_count": len(frame_items),
+                        }
+                    )
+                    if len(frame_items) > peak_obj_count:
+                        peak_obj_count = len(frame_items)
+                        peak_history_idx = len(annotated_history) - 1
                     writer.write(annotated)
 
                 frame_idx += 1
@@ -669,6 +696,53 @@ def analyze_uploaded_drone_video(
             "error": None,
         }
     )
+
+    # Select 4 chronological frames around peak key moment (marked with track IDs)
+    key_frames_4: list[dict[str, Any]] = []
+    if annotated_history and peak_obj_count > 0:
+        start_i = max(0, min(len(annotated_history) - 4, peak_history_idx - 1))
+        key_frames_4 = annotated_history[start_i : start_i + 4]
+
+    key_moment_vlm = (
+        analyze_key_moment_4frames(key_frames_4)
+        if (run_vlm and key_frames_4)
+        else {
+            "status": "skipped",
+            "model": os.getenv("SENTINEL_VLM_MODEL", "gemini-3.5-flash-lite"),
+            "frames": [kf["frame_id"] for kf in key_frames_4],
+            "observations": [],
+            "log_sentences": [],
+            "error": None,
+        }
+    )
+
+    track_stats: dict[str, dict[str, Any]] = {}
+    for tid_key, acc in tracks.items():
+        dwell_s = round(max(0.0, acc.last_sec - acc.first_sec), 2)
+        speed = compute_track_speed_px_s(acc.positions)
+        last_c = (acc.positions[-1][1], acc.positions[-1][2]) if acc.positions else None
+        track_stats[tid_key] = {
+            "speed_px_s": speed,
+            "dwell_seconds": dwell_s,
+            "last_center": last_c,
+        }
+
+    night_active = (
+        _is_night_hhmm(clean_start_time, cfg.night_start_hour, cfg.night_end_hour)
+        if clean_start_time is not None
+        else False
+    )
+    key_moment_alerts: list[dict[str, Any]] = []
+    if key_moment_vlm.get("observations"):
+        parsed_obs = [
+            KeyMomentObservation.model_validate(o) for o in key_moment_vlm["observations"]
+        ]
+        key_moment_alerts = evaluate_key_moment_alerts(
+            parsed_obs,
+            track_stats,
+            key_moment_vlm.get("frames", []),
+            is_night=night_active,
+        )
 
     track_logs: list[dict[str, Any]] = []
     alerts: list[dict[str, Any]] = []
@@ -802,6 +876,8 @@ def analyze_uploaded_drone_video(
         },
         "tracks": track_logs,
         "alerts": alerts,
+        "key_moment_vlm": key_moment_vlm,
+        "key_moment_alerts": key_moment_alerts,
         "vlm_analysis": vlm_analysis,
         "summary": summary,
         "annotated_video_path": str(annotated_video_path),
