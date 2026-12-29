@@ -1,21 +1,29 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
-  CheckCircle2,
+  Bike,
+  Car,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   MessageSquare,
+  Pause,
   Play,
   Radio,
   Shield,
   Upload,
+  User,
 } from "lucide-react";
 import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   Line,
   LineChart,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -35,6 +43,7 @@ import type {
 } from "./types";
 
 const STAGE_ORDER = ["ingest", "frames", "detection", "description", "memory", "scoring", "alert"];
+const DONUT_COLORS = ["#38BDF8", "#F97316", "#22C55E", "#F59E0B", "#A855F7"];
 
 export default function App() {
   const [dataset, setDataset] = useState<DatasetMode>("real");
@@ -45,7 +54,6 @@ export default function App() {
   const [selectedAlert, setSelectedAlert] = useState<AlertDetail | null>(null);
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
   const [searchQ, setSearchQ] = useState("");
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Live replay / upload controls
@@ -53,25 +61,26 @@ export default function App() {
   const [chosenSample, setChosenSample] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [zone, setZone] = useState("parking");
-  const [samplingInterval, setSamplingInterval] = useState(1.0); // 1 FPS default (1-2 FPS)
-  const [liveDelay, setLiveDelay] = useState(0.5);
+  const [samplingInterval, setSamplingInterval] = useState(1.0);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [runProgress, setRunProgress] = useState<RunProgress | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
   const [liveFrames, setLiveFrames] = useState<LiveStreamMessage[]>([]);
   const [vlmNotes, setVlmNotes] = useState<Record<string, LiveStreamMessage["vlm"]>>({});
 
-  // Operator escalation note
+  // Video & overlay playback
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [rightTab, setRightTab] = useState<"analytics" | "alert">("analytics");
+  const [bottomTab, setBottomTab] = useState<"insights" | "log">("insights");
   const [opNote, setOpNote] = useState("");
-  // Ask Sentinel drawer
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [chatLog, setChatLog] = useState<ChatResponse[]>([]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const heatmapRef = useRef<HTMLCanvasElement | null>(null);
 
   const loadSnapshot = async (ds: DatasetMode, runId: string | null = null) => {
-    setLoading(true);
     setError(null);
     try {
       const [ov, fr, ob, al, sm] = await Promise.all([
@@ -90,13 +99,12 @@ export default function App() {
       if (fr.length) setSelectedFrameId((prev) => prev || fr[0].frame_id);
       if (al.length) {
         setSelectedAlert(await api.alertDetail(al[0].alert_id, ds));
+        setRightTab("alert");
       } else {
         setSelectedAlert(null);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load Sentinel data.");
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -105,7 +113,6 @@ export default function App() {
     loadSnapshot(dataset, activeRunId);
   }, [dataset]);
 
-  // Connect WebSocket when a live run starts
   useEffect(() => {
     if (!activeRunId) return;
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
@@ -129,6 +136,69 @@ export default function App() {
     return () => ws.close();
   }, [activeRunId]);
 
+  const selectedIndex = Math.max(
+    0,
+    frames.findIndex((f) => f.frame_id === selectedFrameId)
+  );
+  const selectedFrame = frames[selectedIndex] || null;
+  const activeLive = liveFrames.find((m) => m.frame_id === selectedFrame?.frame_id);
+
+  // Draw real detection-center trajectory heatmap on canvas (zero fabricated points)
+  useEffect(() => {
+    const canvas = heatmapRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#060B16";
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle tactical grid
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.08)";
+    ctx.lineWidth = 1;
+    for (let gx = 0; gx < w; gx += 32) {
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, h);
+      ctx.stroke();
+    }
+    for (let gy = 0; gy < h; gy += 24) {
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(w, gy);
+      ctx.stroke();
+    }
+
+    const pts: Array<{ cx: number; cy: number; cls: string }> = [];
+    for (const f of frames) {
+      for (const d of f.detections || []) {
+        const cx = ((d.x_min + d.x_max) / 2 / 768) * w;
+        const cy = ((d.y_min + d.y_max) / 2 / 432) * h;
+        pts.push({ cx, cy, cls: d.class_name });
+      }
+    }
+    if (!pts.length) {
+      ctx.fillStyle = "#64748B";
+      ctx.font = "11px Inter, sans-serif";
+      ctx.fillText("No spatial bounding-box detections in active dataset", 16, h / 2);
+      return;
+    }
+
+    // Draw radial heat blobs for actual detection centers
+    for (const p of pts) {
+      const grad = ctx.createRadialGradient(p.cx, p.cy, 2, p.cx, p.cy, 26);
+      grad.addColorStop(0, p.cls === "person" ? "rgba(34, 197, 94, 0.55)" : "rgba(249, 115, 22, 0.55)");
+      grad.addColorStop(0.5, "rgba(245, 158, 11, 0.18)");
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.cx, p.cy, 26, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, [frames]);
+
   const handleStartLiveReplay = async () => {
     setError(null);
     setLiveFrames([]);
@@ -149,7 +219,7 @@ export default function App() {
           sampling_interval_seconds: samplingInterval,
           max_frames: 30,
           enable_tracking: true,
-          live_replay_delay_seconds: liveDelay,
+          live_replay_delay_seconds: 0.4,
         },
         "real"
       );
@@ -169,7 +239,7 @@ export default function App() {
       setSelectedAlert(await api.alertDetail(selectedAlert.alert_id, dataset));
       setAlerts(await api.alerts(dataset));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to record operator action.");
+      setError(e instanceof Error ? e.message : "Failed to save operator action.");
     }
   };
 
@@ -184,16 +254,51 @@ export default function App() {
     }
   };
 
-  const jumpToFrame = (fid: string) => {
-    setSelectedFrameId(fid);
-    const target = frames.find((f) => f.frame_id === fid);
-    if (videoRef.current && target?.source_timestamp_ms != null) {
+  const jumpToIndex = (idx: number) => {
+    if (!frames.length) return;
+    const clamped = Math.max(0, Math.min(frames.length - 1, idx));
+    const target = frames[clamped];
+    setSelectedFrameId(target.frame_id);
+    if (videoRef.current && target.source_timestamp_ms != null) {
       videoRef.current.currentTime = target.source_timestamp_ms / 1000;
     }
   };
 
-  const activeLive = liveFrames.find((m) => m.frame_id === selectedFrameId) || liveFrames[liveFrames.length - 1];
-  const selectedFrame = frames.find((f) => f.frame_id === selectedFrameId) || frames[0] || null;
+  const jumpToFrame = (fid: string) => {
+    const idx = frames.findIndex((f) => f.frame_id === fid);
+    if (idx >= 0) jumpToIndex(idx);
+  };
+
+  const togglePlay = () => {
+    if (!videoRef.current) return;
+    if (videoRef.current.paused) {
+      videoRef.current.play();
+      setIsPlaying(true);
+    } else {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  // Real derived analytics (zero mock values)
+  const classCounts = overview?.video_kpis.class_counts || {};
+  const totalDets = Object.values(classCounts).reduce((a, b) => a + b, 0);
+  const donutData = Object.entries(classCounts).map(([name, value]) => ({
+    name: name.charAt(0).toUpperCase() + name.slice(1),
+    value,
+    pct: totalDets ? Math.round((value / totalDets) * 100) : 0,
+  }));
+
+  const spsChartData = useMemo(
+    () =>
+      observations.slice(0, 35).map((o, i) => ({
+        idx: `#${i + 1}`,
+        sps: o.sps != null ? Number((o.sps / 100).toFixed(2)) : 0,
+        ecs: o.ecs != null ? Number((o.ecs / 100).toFixed(2)) : 0,
+      })),
+    [observations]
+  );
+
   const filteredObs = observations.filter((o) => {
     if (!searchQ.trim()) return true;
     const q = searchQ.toLowerCase();
@@ -205,32 +310,22 @@ export default function App() {
     );
   });
 
-  // Charts derived strictly from current observations & frames (no mock data)
-  const spsOverTime = observations.map((o, i) => ({
-    idx: i + 1,
-    frame: o.frame_id.slice(-6),
-    sps: o.sps != null ? Number((o.sps / 100).toFixed(2)) : 0,
-  }));
-  const zoneCounts = Object.entries(
-    observations.reduce<Record<string, number>>((acc, o) => {
-      acc[o.zone] = (acc[o.zone] || 0) + 1;
-      return acc;
-    }, {})
-  ).map(([zoneName, count]) => ({ zone: zoneName, count }));
-
-  const obsCount = activeRunId ? liveFrames.length || observations.length : observations.length;
+  const curSec = ((selectedFrame?.source_timestamp_ms || 0) / 1000).toFixed(1);
+  const totalSec = frames.length
+    ? (((frames[frames.length - 1]?.source_timestamp_ms || 0) / 1000).toFixed(1))
+    : "0.0";
 
   return (
-    <div className="min-h-screen bg-soc-bg text-slate-100 flex flex-col">
-      {/* Top SOC Control Bar */}
-      <header className="border-b border-soc-border bg-soc-sidebar px-4 py-2.5 flex flex-wrap items-center gap-3 justify-between">
+    <div className="min-h-screen bg-[#050912] text-slate-100 flex flex-col text-xs">
+      {/* Slim Tactical Header Bar */}
+      <header className="border-b border-slate-800/80 bg-[#080E1C] px-4 py-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 font-bold text-sky-400">
-            <Shield size={18} /> SENTINEL LIVE MONITOR
-          </div>
-          <span className={`text-xs px-2 py-0.5 rounded-full border ${wsConnected ? "border-emerald-500/40 text-emerald-300 bg-emerald-950/50" : "border-slate-700 text-slate-400"}`}>
-            <Radio size={11} className="inline mr-1" />
-            {wsConnected ? "WS LIVE" : "READY"}
+          <span className="flex items-center gap-1.5 font-bold text-sm tracking-wide text-sky-400">
+            <Shield size={16} /> SENTINEL TACTICAL SOC
+          </span>
+          <span className={`px-2 py-0.5 rounded-full text-[10px] border ${wsConnected ? "border-emerald-500/40 bg-emerald-950/60 text-emerald-300" : "border-slate-700 text-slate-400"}`}>
+            <Radio size={10} className="inline mr-1" />
+            {wsConnected ? "LIVE STREAM" : "STANDBY"}
           </span>
           <select
             value={dataset}
@@ -238,133 +333,135 @@ export default function App() {
               setActiveRunId(null);
               setDataset(e.target.value as DatasetMode);
             }}
-            className="bg-soc-surface border border-soc-border rounded px-2 py-1 text-xs"
+            className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]"
           >
-            <option value="real">Real Video Dataset</option>
+            <option value="real">Real Video (YOLO11n)</option>
             <option value="synthetic">Synthetic Regression</option>
           </select>
         </div>
 
-        {/* Simulated Live Replay Controls */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
           <select
             value={chosenSample}
             onChange={(e) => setChosenSample(e.target.value)}
-            className="bg-soc-surface border border-soc-border rounded px-2 py-1"
+            className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]"
           >
             {samples.map((s) => (
               <option key={s.name} value={s.name}>{s.name}</option>
             ))}
           </select>
-          <label className="cursor-pointer px-2 py-1 rounded border border-soc-border bg-soc-surface hover:bg-slate-800 flex items-center gap-1">
-            <Upload size={12} /> {uploadFile ? uploadFile.name.slice(0, 18) : "Upload MP4"}
+          <label className="cursor-pointer px-2 py-1 rounded border border-slate-700/80 bg-[#0E1729] hover:bg-slate-800 flex items-center gap-1">
+            <Upload size={11} /> {uploadFile ? uploadFile.name.slice(0, 14) : "Upload MP4"}
             <input type="file" accept=".mp4,.avi,.mov,.mkv" className="hidden" onChange={(e) => setUploadFile(e.target.files?.[0] || null)} />
           </label>
-          <select value={zone} onChange={(e) => setZone(e.target.value)} className="bg-soc-surface border border-soc-border rounded px-2 py-1">
+          <select value={zone} onChange={(e) => setZone(e.target.value)} className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]">
             {["main_gate", "parking", "warehouse", "restricted_gate", "perimeter", "control_room_exterior"].map((z) => (
               <option key={z} value={z}>{z}</option>
             ))}
           </select>
-          <select value={samplingInterval} onChange={(e) => setSamplingInterval(Number(e.target.value))} className="bg-soc-surface border border-soc-border rounded px-2 py-1">
-            <option value={0.5}>2 FPS (0.5s)</option>
-            <option value={1.0}>1 FPS (1.0s)</option>
-            <option value={2.0}>0.5 FPS (2.0s)</option>
+          <select value={samplingInterval} onChange={(e) => setSamplingInterval(Number(e.target.value))} className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]">
+            <option value={0.5}>2 FPS</option>
+            <option value={1.0}>1 FPS</option>
+            <option value={2.0}>0.5 FPS</option>
           </select>
-          <button
-            onClick={handleStartLiveReplay}
-            className="px-3 py-1 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold flex items-center gap-1"
-          >
-            <Play size={12} /> Replay Live
+          <button onClick={handleStartLiveReplay} className="px-3 py-1 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold flex items-center gap-1">
+            <Play size={11} /> Replay Live
           </button>
-          <button
-            onClick={() => setChatOpen((v) => !v)}
-            className="px-2.5 py-1 rounded border border-sky-500/40 text-sky-300 hover:bg-sky-950/50 flex items-center gap-1"
-          >
-            <MessageSquare size={12} /> Ask Sentinel
+          <button onClick={() => setChatOpen((v) => !v)} className="px-2.5 py-1 rounded border border-sky-500/40 text-sky-300 hover:bg-sky-950/50 flex items-center gap-1">
+            <MessageSquare size={11} /> Ask Sentinel
           </button>
         </div>
       </header>
 
       {error && (
-        <div className="mx-4 mt-2 rounded border border-red-500/40 bg-red-950/50 px-3 py-1.5 text-xs text-red-200">
+        <div className="mx-3 mt-2 rounded border border-red-500/40 bg-red-950/60 px-3 py-1.5 text-red-200">
           {error}
         </div>
       )}
 
-      {/* Main Two-Column Live Monitor */}
-      <div className="grid lg:grid-cols-12 gap-4 p-4">
-        {/* LEFT: Video + Annotated Boxes + Track IDs + Zone Overlay + Simulated Telemetry */}
-        <section className="lg:col-span-7 space-y-3">
-          <div className="rounded border border-soc-border bg-soc-surface p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-200 flex items-center gap-1.5">
-                <Eye size={14} className="text-sky-400" />
-                Visual Feed & Detections {selectedFrame ? `· ${selectedFrame.frame_id}` : ""}
-              </span>
-              <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px]">
-                ZONE: {(activeLive?.observation?.zone || selectedFrame?.zone || zone).toUpperCase()} · SIMULATED TELEMETRY
-              </span>
+      {/* Main Tactical Grid: Left 8 Cols (Hero Feed + Bottom Stats/Behavior) | Right 4 Cols (Tracking, Heatmap, Analytics/Alert) */}
+      <div className="flex-1 grid lg:grid-cols-12 gap-3 p-3">
+        {/* LEFT 8 COLS */}
+        <div className="lg:col-span-8 flex flex-col gap-3">
+          {/* HERO VIDEO + ANNOTATED VIEWPORT */}
+          <div className="rounded-lg border border-slate-800 bg-[#0A1120] overflow-hidden shadow-xl">
+            <div className="relative bg-black">
+              {selectedFrame?.video_id ? (
+                <div className="grid md:grid-cols-2 gap-0.5 bg-slate-900">
+                  <div className="relative">
+                    <img
+                      src={
+                        activeLive?.annotated_url ||
+                        `/api/frames/${selectedFrame.frame_id}/image/annotated?dataset=${dataset}`
+                      }
+                      alt="Annotated YOLO11n Feed"
+                      className="w-full h-[320px] object-contain bg-black"
+                    />
+                    <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/75 border border-sky-500/40 text-[10px] font-mono text-sky-300">
+                      YOLO11N ANNOTATED · {selectedFrame.frame_id}
+                    </div>
+                  </div>
+                  <div className="relative">
+                    <video
+                      ref={videoRef}
+                      src={`/api/videos/${selectedFrame.video_id}/stream?dataset=${dataset}`}
+                      onEnded={() => setIsPlaying(false)}
+                      className="w-full h-[320px] object-contain bg-black"
+                    />
+                    <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/75 border border-amber-500/40 text-[10px] font-mono text-amber-300">
+                      ZONE: {(selectedFrame.zone || zone).toUpperCase()}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="h-[300px] flex flex-col items-center justify-center text-slate-400 gap-2">
+                  <Eye size={28} className="text-slate-600" />
+                  <div>Synthetic textual dataset active — click <strong>Replay Live</strong> to stream video frames.</div>
+                </div>
+              )}
+
+              {/* Bottom-left HUD Telemetry Pill */}
+              <div className="absolute bottom-2 left-2 rounded bg-black/80 border border-slate-700/80 px-2.5 py-1 font-mono text-[10px] text-slate-200 flex items-center gap-3">
+                <span className="text-amber-300">SIMULATED TELEMETRY</span>
+                <span>
+                  {activeLive?.simulated_telemetry
+                    ? `x=${activeLive.simulated_telemetry.x} y=${activeLive.simulated_telemetry.y} alt=${activeLive.simulated_telemetry.altitude}m`
+                    : `status=${selectedFrame?.telemetry_status || "stored"}`}
+                </span>
+                {selectedFrame && vlmNotes[selectedFrame.frame_id] && (
+                  <span className="text-sky-300 border-l border-slate-700 pl-2">
+                    VLM: {vlmNotes[selectedFrame.frame_id]!.one_line_observation}
+                  </span>
+                )}
+              </div>
             </div>
 
-            {selectedFrame?.video_id ? (
-              <div className="grid md:grid-cols-2 gap-2">
-                <div>
-                  <div className="text-[11px] text-slate-400 mb-1">Annotated (Boxes + Track IDs)</div>
-                  <img
-                    src={
-                      activeLive?.annotated_url ||
-                      `/api/frames/${selectedFrame.frame_id}/image/annotated?dataset=${dataset}`
-                    }
-                    alt="Annotated frame"
-                    className="w-full rounded border border-soc-border"
-                  />
-                </div>
-                <div>
-                  <div className="text-[11px] text-slate-400 mb-1">Synced Video Replay</div>
-                  <video
-                    ref={videoRef}
-                    controls
-                    src={`/api/videos/${selectedFrame.video_id}/stream?dataset=${dataset}`}
-                    className="w-full rounded border border-soc-border"
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="rounded border border-dashed border-soc-border p-8 text-center text-xs text-slate-400">
-                {loading ? "Loading frames..." : "Synthetic textual mode active — click Replay Live to stream real video frames."}
-              </div>
-            )}
-
-            {/* Simulated Telemetry + VLM Key-Event Strip */}
-            <div className="grid sm:grid-cols-2 gap-2 text-xs pt-1">
-              <div className="rounded bg-soc-bg border border-soc-border p-2">
-                <div className="text-[10px] uppercase text-slate-400">Simulated Telemetry</div>
-                {activeLive?.simulated_telemetry ? (
-                  <div className="font-mono text-[11px] mt-0.5 text-slate-200">
-                    zone={activeLive.simulated_telemetry.zone} | x={activeLive.simulated_telemetry.x} y={activeLive.simulated_telemetry.y} | alt={activeLive.simulated_telemetry.altitude}m
-                  </div>
-                ) : (
-                  <div className="text-slate-400 mt-0.5">
-                    {selectedFrame?.telemetry_status ? `status=${selectedFrame.telemetry_status} (simulated/stored)` : "No telemetry attached"}
-                  </div>
-                )}
-              </div>
-              <div className="rounded bg-soc-bg border border-soc-border p-2">
-                <div className="text-[10px] uppercase text-slate-400">VLM Key-Event Description</div>
-                {selectedFrame && vlmNotes[selectedFrame.frame_id] ? (
-                  <div className="text-[11px] mt-0.5 text-sky-200">
-                    {vlmNotes[selectedFrame.frame_id]!.one_line_observation} ({vlmNotes[selectedFrame.frame_id]!.source})
-                  </div>
-                ) : (
-                  <div className="text-slate-400 mt-0.5 text-[11px]">
-                    Non-blocking VLM runs on key events (set SENTINEL_VLM_API_KEY in .env).
-                  </div>
-                )}
-              </div>
+            {/* Media Transport & Scrubber Bar */}
+            <div className="border-t border-slate-800 bg-[#080E1C] px-3 py-2 flex items-center gap-3">
+              <button onClick={togglePlay} className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-100">
+                {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+              </button>
+              <button onClick={() => jumpToIndex(selectedIndex - 1)} className="p-1 rounded hover:bg-slate-800">
+                <ChevronLeft size={14} />
+              </button>
+              <button onClick={() => jumpToIndex(selectedIndex + 1)} className="p-1 rounded hover:bg-slate-800">
+                <ChevronRight size={14} />
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0, frames.length - 1)}
+                value={selectedIndex}
+                onChange={(e) => jumpToIndex(Number(e.target.value))}
+                className="flex-1 accent-sky-400"
+              />
+              <span className="font-mono text-[11px] text-slate-300">
+                {curSec}s / {totalSec}s · Frame {frames.length ? selectedIndex + 1 : 0}/{frames.length}
+              </span>
             </div>
 
             {runProgress && (
-              <div className="flex flex-wrap gap-1.5 pt-1">
+              <div className="border-t border-slate-800/70 bg-[#070C17] px-3 py-1.5 flex flex-wrap gap-1.5">
                 {STAGE_ORDER.map((st) => {
                   const s = runProgress.stages[st]?.status || "pending";
                   return (
@@ -376,20 +473,216 @@ export default function App() {
               </div>
             )}
           </div>
-        </section>
 
-        {/* RIGHT: Active Alert + "Why?" (SPS/ECS Term by Term) + Operator Escalation */}
-        <section className="lg:col-span-5 space-y-3">
-          <div className="rounded border border-soc-border bg-soc-surface p-3 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                <AlertTriangle size={14} className="text-amber-400" /> Active Alert & Escalation
-              </span>
-              {alerts.length > 0 && (
+          {/* BOTTOM ROW: Detection Statistics + Behavior/Observation Insights */}
+          <div className="grid md:grid-cols-12 gap-3">
+            {/* Detection Statistics Card */}
+            <div className="md:col-span-5 rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-2.5">
+              <div className="font-semibold text-slate-200 flex items-center justify-between">
+                <span>Detection Statistics</span>
+                <span className="text-[10px] text-slate-400 font-mono">REAL DB COUNTS</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded bg-[#060B16] border border-slate-800 p-2 flex justify-between items-center">
+                  <span className="text-slate-400">Detections</span>
+                  <span className="text-base font-bold text-sky-300">{overview?.video_kpis.detection_instances ?? 0}</span>
+                </div>
+                <div className="rounded bg-[#060B16] border border-slate-800 p-2 flex justify-between items-center">
+                  <span className="text-slate-400">Alerts Triggered</span>
+                  <span className="text-base font-bold text-amber-400">{alerts.length}</span>
+                </div>
+                <div className="rounded bg-[#060B16] border border-slate-800 p-2 flex justify-between items-center">
+                  <span className="text-slate-400">Observations</span>
+                  <span className="text-base font-bold text-emerald-400">{observations.length}</span>
+                </div>
+                <div className="rounded bg-[#060B16] border border-slate-800 p-2 flex justify-between items-center">
+                  <span className="text-slate-400">Events</span>
+                  <span className="text-base font-bold text-slate-100">{overview?.kpis.total_events ?? 0}</span>
+                </div>
+              </div>
+              <div className="h-24">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={spsChartData}>
+                    <CartesianGrid stroke="#1E293B" strokeDasharray="3 3" />
+                    <XAxis dataKey="idx" hide />
+                    <YAxis domain={[0, 1]} hide />
+                    <Tooltip />
+                    <Line type="monotone" dataKey="sps" stroke="#F97316" strokeWidth={2} dot={false} />
+                    <Line type="monotone" dataKey="ecs" stroke="#38BDF8" strokeWidth={1.5} dot={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* Behavior Insights & Clickable Observation Log */}
+            <div className="md:col-span-7 rounded-lg border border-slate-800 bg-[#0A1120] p-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex gap-1">
+                  <button
+                    onClick={() => setBottomTab("insights")}
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold ${bottomTab === "insights" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:bg-slate-800"}`}
+                  >
+                    SPS & Behavior Chart
+                  </button>
+                  <button
+                    onClick={() => setBottomTab("log")}
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold ${bottomTab === "log" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:bg-slate-800"}`}
+                  >
+                    Observation Log ({filteredObs.length})
+                  </button>
+                </div>
+                {bottomTab === "log" && (
+                  <input
+                    value={searchQ}
+                    onChange={(e) => setSearchQ(e.target.value)}
+                    placeholder="Filter observations..."
+                    className="bg-[#060B16] border border-slate-700 rounded px-2 py-0.5 text-[11px] w-44"
+                  />
+                )}
+              </div>
+
+              {bottomTab === "insights" ? (
+                <div className="h-40">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={spsChartData}>
+                      <CartesianGrid stroke="#1E293B" strokeDasharray="3 3" />
+                      <XAxis dataKey="idx" stroke="#64748B" fontSize={10} />
+                      <YAxis domain={[0, 1]} stroke="#64748B" fontSize={10} />
+                      <Tooltip />
+                      <Bar dataKey="sps" fill="#38BDF8" radius={[2, 2, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="max-h-40 overflow-y-auto">
+                  <table className="w-full text-[11px] text-left">
+                    <thead className="bg-[#060B16] text-slate-400 sticky top-0">
+                      <tr>
+                        <th className="p-1">Frame</th>
+                        <th className="p-1">Zone</th>
+                        <th className="p-1">Category</th>
+                        <th className="p-1">Activity</th>
+                        <th className="p-1">SPS/ECS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredObs.slice(0, 50).map((o) => (
+                        <tr
+                          key={o.observation_id}
+                          onClick={() => jumpToFrame(o.frame_id)}
+                          className={`border-t border-slate-800/70 cursor-pointer hover:bg-slate-800/50 ${selectedFrame?.frame_id === o.frame_id ? "bg-sky-950/40" : ""}`}
+                        >
+                          <td className="p-1 font-mono text-sky-400">{o.frame_id}</td>
+                          <td className="p-1">{o.zone}</td>
+                          <td className="p-1">{o.object_category || "clear"}</td>
+                          <td className="p-1">{o.activity}</td>
+                          <td className="p-1 font-mono">{o.sps != null ? `${(o.sps / 100).toFixed(2)} / ${((o.ecs || 0) / 100).toFixed(2)}` : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT RAIL (4 COLS): Object Tracking, Trajectory Heatmap, Object Types / Alert Why & Escalation */}
+        <aside className="lg:col-span-4 flex flex-col gap-3">
+          {/* 1. Object Tracking Summary */}
+          <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-2">
+            <div className="font-semibold text-slate-200 flex items-center justify-between">
+              <span>Object Tracking (Per-Frame Instances)</span>
+              <span className="text-[10px] text-slate-400">{overview?.kpis.total_frames ?? 0} frames</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded bg-[#060B16] border border-slate-800 p-2 flex items-center justify-between">
+                <span className="flex items-center gap-1 text-slate-300"><User size={13} className="text-amber-300" /> People</span>
+                <strong>{classCounts.person || 0}</strong>
+              </div>
+              <div className="rounded bg-[#060B16] border border-slate-800 p-2 flex items-center justify-between">
+                <span className="flex items-center gap-1 text-slate-300"><Car size={13} className="text-sky-400" /> Vehicles</span>
+                <strong>{(classCounts.car || 0) + (classCounts.truck || 0) + (classCounts.bus || 0)}</strong>
+              </div>
+              <div className="rounded bg-[#060B16] border border-slate-800 p-2 flex items-center justify-between">
+                <span className="flex items-center gap-1 text-slate-300"><Bike size={13} className="text-emerald-400" /> Bikes</span>
+                <strong>{classCounts.bicycle || 0}</strong>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Real Detection-Center Trajectory Heatmap */}
+          <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-1.5">
+            <div className="font-semibold text-slate-200 flex justify-between items-center">
+              <span>Detection Density Map</span>
+              <span className="text-[10px] text-slate-400 font-mono">REAL BBOX CENTERS</span>
+            </div>
+            <canvas ref={heatmapRef} width={360} height={125} className="w-full rounded border border-slate-800" />
+          </div>
+
+          {/* 3. Tabbed Panel: Object Types Donut vs Active Alert ("Why?") & Operator Escalation */}
+          <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-3 flex-1 flex flex-col gap-2">
+            <div className="flex gap-1 border-b border-slate-800 pb-2">
+              <button
+                onClick={() => setRightTab("analytics")}
+                className={`px-2.5 py-1 rounded text-[11px] font-semibold ${rightTab === "analytics" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:bg-slate-800"}`}
+              >
+                Object Types & Summary
+              </button>
+              <button
+                onClick={() => setRightTab("alert")}
+                className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 ${rightTab === "alert" ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-400 hover:bg-slate-800"}`}
+              >
+                <AlertTriangle size={11} /> Alerts & Escalation ({alerts.length})
+              </button>
+            </div>
+
+            {rightTab === "analytics" ? (
+              <div className="space-y-2">
+                <div className="text-[11px] text-slate-300 bg-[#060B16] border border-slate-800 rounded p-2">
+                  {overview?.summary}
+                </div>
+                {donutData.length ? (
+                  <div className="grid grid-cols-2 items-center">
+                    <div className="h-36">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie data={donutData} dataKey="value" nameKey="name" innerRadius={28} outerRadius={50} paddingAngle={2}>
+                            {donutData.map((_, i) => (
+                              <Cell key={i} fill={DONUT_COLORS[i % DONUT_COLORS.length]} />
+                            ))}
+                          </Pie>
+                          <Tooltip />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="space-y-1 text-[11px]">
+                      {donutData.map((d, i) => (
+                        <div key={d.name} className="flex justify-between">
+                          <span style={{ color: DONUT_COLORS[i % DONUT_COLORS.length] }}>● {d.name}</span>
+                          <span className="font-mono">{d.pct}% ({d.value})</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-slate-400 py-6 text-center">No object detections in active dataset.</div>
+                )}
+              </div>
+            ) : !selectedAlert ? (
+              <div className="rounded bg-[#060B16] border border-slate-800 p-3 text-slate-300 space-y-1">
+                <div className="font-semibold text-emerald-300">Normal Clip — 0 Alerts Raised</div>
+                <p className="text-slate-400">
+                  Deterministic rules evaluated {observations.length} observation(s) with zero alerts triggered.
+                  Switch to <strong>Synthetic Regression</strong> to inspect alert escalation and SPS/ECS breakdowns.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
                 <select
-                  value={selectedAlert?.alert_id || ""}
+                  value={selectedAlert.alert_id}
                   onChange={async (e) => setSelectedAlert(await api.alertDetail(e.target.value, dataset))}
-                  className="bg-soc-bg border border-soc-border rounded px-2 py-0.5 text-xs"
+                  className="w-full bg-[#060B16] border border-slate-700 rounded px-2 py-1 text-[11px]"
                 >
                   {alerts.map((a) => (
                     <option key={a.alert_id} value={a.alert_id}>
@@ -397,197 +690,64 @@ export default function App() {
                     </option>
                   ))}
                 </select>
-              )}
-            </div>
-
-            {!selectedAlert ? (
-              <div className="rounded bg-soc-bg border border-soc-border p-4 text-xs text-slate-300 space-y-1">
-                <div className="font-semibold text-emerald-300 flex items-center gap-1">
-                  <CheckCircle2 size={14} /> Normal Run — No Alert Raised
-                </div>
-                <p className="text-slate-400">
-                  Existing deterministic rules evaluated {observations.length} observation(s) and raised 0 alerts.
-                  All observations remain visible in the log below.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2.5 text-xs">
-                <div className="rounded bg-soc-bg border border-soc-border p-2.5 space-y-1">
+                <div className="rounded bg-[#060B16] border border-slate-800 p-2 space-y-1">
                   <div className="font-semibold text-slate-100">{selectedAlert.title}</div>
-                  <div>Rule: <code className="text-sky-300">{selectedAlert.rule_id}</code> · Status: <strong className="uppercase text-amber-300">{selectedAlert.status}</strong></div>
+                  <div>Rule: <code className="text-sky-300">{selectedAlert.rule_id}</code></div>
                   <div className="text-slate-300">{selectedAlert.rationale}</div>
-                  <div className="text-amber-200">Action: {selectedAlert.recommended_action}</div>
+                  <div className="text-amber-300">Action: {selectedAlert.recommended_action}</div>
                 </div>
-
-                {/* Escalation State Flow & Operator Controls */}
-                <div className="rounded bg-soc-bg border border-soc-border p-2 space-y-2">
-                  <div className="text-[10px] uppercase text-slate-400">
-                    Lifecycle: New → Verifying → Alert/Log → {selectedAlert.status.toUpperCase()}
+                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                  <div className="rounded bg-[#060B16] border border-slate-800 p-1.5">
+                    <div className="font-semibold text-orange-300 mb-0.5">SPS ({(selectedAlert.sps / 100).toFixed(2)})</div>
+                    {selectedAlert.sps_terms.map((t) => (
+                      <div key={t.term} className="flex justify-between font-mono">
+                        <span>{t.term.split(" ")[0]}</span>
+                        <span>{t.value}×{t.weight}={t.contribution}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="rounded bg-[#060B16] border border-slate-800 p-1.5">
+                    <div className="font-semibold text-sky-300 mb-0.5">ECS ({(selectedAlert.ecs / 100).toFixed(2)})</div>
+                    {selectedAlert.ecs_terms.map((t) => (
+                      <div key={t.term} className="flex justify-between font-mono">
+                        <span>{t.term.split(" ")[0]}</span>
+                        <span>{t.value}×{t.weight}={t.contribution}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="rounded bg-[#060B16] border border-slate-800 p-2 space-y-1.5">
+                  <div className="text-[10px] text-slate-400 uppercase">
+                    New → Verifying → Alert/Log → {selectedAlert.status.toUpperCase()}
                   </div>
                   <input
                     value={opNote}
                     onChange={(e) => setOpNote(e.target.value)}
-                    placeholder="Operator note (optional)..."
-                    className="w-full bg-soc-surface border border-soc-border rounded px-2 py-1 text-xs"
+                    placeholder="Operator note..."
+                    className="w-full bg-[#0A1120] border border-slate-700 rounded px-2 py-1 text-[11px]"
                   />
                   <div className="flex gap-1.5">
-                    <button onClick={() => handleOperatorAction("acknowledged")} className="px-2.5 py-1 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white text-xs">Acknowledge</button>
-                    <button onClick={() => handleOperatorAction("escalated")} className="px-2.5 py-1 rounded bg-red-600/80 hover:bg-red-500 text-white text-xs">Escalate</button>
-                    <button onClick={() => handleOperatorAction("dismissed")} className="px-2.5 py-1 rounded bg-slate-700 hover:bg-slate-600 text-white text-xs">Dismiss</button>
+                    <button onClick={() => handleOperatorAction("acknowledged")} className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white">Acknowledge</button>
+                    <button onClick={() => handleOperatorAction("escalated")} className="px-2 py-1 rounded bg-red-600 hover:bg-red-500 text-white">Escalate</button>
+                    <button onClick={() => handleOperatorAction("dismissed")} className="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-white">Dismiss</button>
                   </div>
-                  {selectedAlert.operator_actions?.length > 0 && (
-                    <div className="text-[11px] text-slate-400">
-                      Last action: {selectedAlert.operator_actions[selectedAlert.operator_actions.length - 1].action_status} at {selectedAlert.operator_actions[selectedAlert.operator_actions.length - 1].acted_at}
-                    </div>
-                  )}
-                </div>
-
-                {/* SPS & ECS Term-by-Term */}
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="rounded bg-soc-bg border border-soc-border p-2">
-                    <div className="font-semibold text-orange-300 mb-1">SPS ({(selectedAlert.sps / 100).toFixed(2)})</div>
-                    {selectedAlert.sps_terms.map((t) => (
-                      <div key={t.term} className="flex justify-between text-[11px] border-t border-soc-border py-0.5">
-                        <span className="truncate pr-1">{t.term.split(" ")[0]}</span>
-                        <span className="font-mono">{t.value}×{t.weight}={t.contribution}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="rounded bg-soc-bg border border-soc-border p-2">
-                    <div className="font-semibold text-sky-300 mb-1">ECS ({(selectedAlert.ecs / 100).toFixed(2)})</div>
-                    {selectedAlert.ecs_terms.map((t) => (
-                      <div key={t.term} className="flex justify-between text-[11px] border-t border-soc-border py-0.5">
-                        <span className="truncate pr-1">{t.term.split(" ")[0]}</span>
-                        <span className="font-mono">{t.value}×{t.weight}={t.contribution}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {selectedAlert.verify_result && (
-                  <div className="rounded bg-soc-bg border border-soc-border p-2 text-[11px]">
-                    <strong>VERIFY:</strong> {selectedAlert.verify_result.rationale}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap gap-1">
-                  {selectedAlert.evidence_frame_ids.map((fid) => (
-                    <button key={fid} onClick={() => jumpToFrame(fid)} className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[11px]">
-                      {fid}
-                    </button>
-                  ))}
                 </div>
               </div>
             )}
           </div>
-        </section>
+        </aside>
       </div>
 
-      {/* BOTTOM: Live Counts, SPS Over Time, Zone Activity, Observation Log */}
-      <section className="px-4 pb-6 space-y-3">
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-          {[
-            ["Frames", frames.length],
-            ["Observations", obsCount],
-            ["Detections", overview?.video_kpis.detection_instances ?? 0],
-            ["Events", overview?.kpis.total_events ?? 0],
-            ["Alerts", alerts.length],
-          ].map(([k, v]) => (
-            <div key={String(k)} className="rounded border border-soc-border bg-soc-surface px-3 py-2">
-              <div className="text-[10px] uppercase text-slate-400">{k}</div>
-              <div className="text-lg font-bold">{v}</div>
-            </div>
-          ))}
-        </div>
-
-        <div className="grid md:grid-cols-2 gap-3">
-          <div className="rounded border border-soc-border bg-soc-surface p-3 h-48">
-            <div className="text-xs font-semibold mb-1 flex items-center gap-1"><Activity size={13} /> SPS Over Time (0–1)</div>
-            <ResponsiveContainer width="100%" height="85%">
-              <LineChart data={spsOverTime}>
-                <CartesianGrid stroke="#1E293B" strokeDasharray="3 3" />
-                <XAxis dataKey="frame" stroke="#94A3B8" fontSize={10} />
-                <YAxis domain={[0, 1]} stroke="#94A3B8" fontSize={10} />
-                <Tooltip />
-                <Line type="monotone" dataKey="sps" stroke="#F97316" strokeWidth={2} dot={false} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="rounded border border-soc-border bg-soc-surface p-3 h-48">
-            <div className="text-xs font-semibold mb-1">Zone Activity (Observations)</div>
-            <ResponsiveContainer width="100%" height="85%">
-              <BarChart data={zoneCounts}>
-                <CartesianGrid stroke="#1E293B" strokeDasharray="3 3" />
-                <XAxis dataKey="zone" stroke="#94A3B8" fontSize={10} />
-                <YAxis stroke="#94A3B8" fontSize={10} />
-                <Tooltip />
-                <Bar dataKey="count" fill="#38BDF8" />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Searchable Observation Log & Event Timeline */}
-        <div className="rounded border border-soc-border bg-soc-surface p-3 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold">Observation Log & Event Timeline (Click row to jump to frame)</span>
-            <input
-              value={searchQ}
-              onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="Search frame, category, activity..."
-              className="bg-soc-bg border border-soc-border rounded px-2.5 py-1 text-xs w-64"
-            />
-          </div>
-          <div className="max-h-60 overflow-y-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-900 text-slate-400 sticky top-0">
-                <tr>
-                  <th className="p-1.5">Frame</th>
-                  <th className="p-1.5">Time</th>
-                  <th className="p-1.5">Zone</th>
-                  <th className="p-1.5">Category</th>
-                  <th className="p-1.5">Activity</th>
-                  <th className="p-1.5">Event</th>
-                  <th className="p-1.5">SPS / ECS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredObs.slice(0, 60).map((o) => (
-                  <tr
-                    key={o.observation_id}
-                    onClick={() => jumpToFrame(o.frame_id)}
-                    className={`border-t border-soc-border cursor-pointer hover:bg-slate-800/60 ${selectedFrameId === o.frame_id ? "bg-sky-950/40" : ""}`}
-                  >
-                    <td className="p-1.5 font-mono text-sky-400">{o.frame_id}</td>
-                    <td className="p-1.5 font-mono text-[11px]">{o.timestamp.slice(11, 19)}Z</td>
-                    <td className="p-1.5">{o.zone}</td>
-                    <td className="p-1.5">{o.object_category || "clear"}</td>
-                    <td className="p-1.5">{o.activity}</td>
-                    <td className="p-1.5 font-mono">{o.event_id || "—"}</td>
-                    <td className="p-1.5 font-mono">
-                      {o.sps != null ? `${(o.sps / 100).toFixed(2)} / ${((o.ecs || 0) / 100).toFixed(2)}` : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!filteredObs.length && (
-              <div className="p-4 text-center text-xs text-slate-400">No observations match the filter.</div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Ask Sentinel Slide-Over Drawer */}
+      {/* Ask Sentinel Slide-Over */}
       {chatOpen && (
-        <aside className="fixed right-4 bottom-4 w-96 max-w-[92vw] rounded-lg border border-sky-500/40 bg-soc-sidebar shadow-2xl p-3 space-y-2 z-50">
-          <div className="flex justify-between items-center text-xs font-semibold text-sky-300">
+        <aside className="fixed right-4 bottom-4 w-96 max-w-[92vw] rounded-lg border border-sky-500/40 bg-[#080E1C] shadow-2xl p-3 space-y-2 z-50">
+          <div className="flex justify-between items-center font-semibold text-sky-300">
             <span>Ask Sentinel (Read-Only)</span>
             <button onClick={() => setChatOpen(false)} className="text-slate-400 hover:text-white">✕</button>
           </div>
-          <div className="max-h-56 overflow-y-auto space-y-2 text-xs">
+          <div className="max-h-56 overflow-y-auto space-y-2">
             {chatLog.map((c, i) => (
-              <div key={i} className="rounded bg-soc-surface border border-soc-border p-2 space-y-1">
+              <div key={i} className="rounded bg-[#0A1120] border border-slate-800 p-2 space-y-1">
                 <div className="text-slate-400">Q: {c.question}</div>
                 <div>{c.answer}</div>
                 {c.cited_frame_ids.length > 0 && (
@@ -608,7 +768,7 @@ export default function App() {
               onChange={(e) => setChatInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleAsk()}
               placeholder="Ask about detections, alerts, truck..."
-              className="flex-1 bg-soc-surface border border-soc-border rounded px-2 py-1 text-xs"
+              className="flex-1 bg-[#0A1120] border border-slate-700 rounded px-2 py-1 text-xs"
             />
             <button onClick={handleAsk} className="px-3 py-1 rounded bg-sky-500 text-slate-950 font-semibold text-xs">Ask</button>
           </div>
