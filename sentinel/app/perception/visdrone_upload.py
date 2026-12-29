@@ -619,10 +619,6 @@ def merge_broken_tracks(
             }
         )
 
-    index_video_frames_fts(
-        resolved_video_id, run_id, frame_index, prelim_activity
-    )
-
     return {a.track_key: a for a in kept}, merges
 
 
