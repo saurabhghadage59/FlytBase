@@ -1,0 +1,10 @@
+path: C:\Users\ASUS\Desktop\FlytBase\data\training\yolo_sentinel_video
+train: images/train
+val: images/val
+names:
+  0: person
+  1: car
+  2: bicycle
+  3: motorcycle
+  4: bus
+  5: truck

@@ -69,8 +69,8 @@ logger = logging.getLogger("sentinel.api")
 MAX_UPLOAD_BYTES = int(os.getenv("SENTINEL_MAX_UPLOAD_MB", "50")) * 1024 * 1024
 MAX_VIDEO_DURATION_SECONDS = float(os.getenv("SENTINEL_MAX_VIDEO_DURATION_S", "300"))
 DEFAULT_REAL_DB = PROJECT_ROOT / "data" / "processing" / "real_video_experiment.db"
+USER_VIDEO_DIR = PROJECT_ROOT / "Video"
 SAMPLES_DIR = PROJECT_ROOT / "data" / "samples"
-LEGACY_SAMPLES_DIR = PROJECT_ROOT / "data" / "videos" / "samples"
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 
 
@@ -567,7 +567,7 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
     @app.get("/api/samples")
     def list_samples() -> list[dict[str, Any]]:
         found: dict[str, dict[str, Any]] = {}
-        for folder in (SAMPLES_DIR, LEGACY_SAMPLES_DIR):
+        for folder in (USER_VIDEO_DIR, SAMPLES_DIR):
             if not folder.is_dir():
                 continue
             for entry in sorted(folder.iterdir()):
@@ -648,13 +648,13 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
     def start_run(req: StartRunRequest, dataset: str = Query("real")) -> dict[str, Any]:
         if req.source_kind == "sample":
             source_path: Path | None = None
-            for folder in (SAMPLES_DIR, LEGACY_SAMPLES_DIR):
+            for folder in (USER_VIDEO_DIR, SAMPLES_DIR):
                 cand = _safe_child_path(folder, req.source_name)
                 if cand.is_file():
                     source_path = cand
                     break
             if source_path is None:
-                raise HTTPException(status_code=404, detail=f"Sample not found: {req.source_name}")
+                raise HTTPException(status_code=404, detail=f"Video not found: {req.source_name}")
         else:
             source_path = uploaded_registry.get(req.source_name)
             if source_path is None or not source_path.is_file():

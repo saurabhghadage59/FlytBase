@@ -14,7 +14,7 @@ from sentinel.app.storage import DatabaseManager
 
 
 def test_real_upload_end_to_end_observations_and_websocket(tmp_path: Path) -> None:
-    sample = Path("data/samples/person-bicycle-car-detection.mp4")
+    sample = Path("Video/sentinel_synthetic_drone_surveillance_60fps.mp4")
     assert sample.is_file()
 
     test_db = tmp_path / "upload_e2e.db"
@@ -24,7 +24,7 @@ def test_real_upload_end_to_end_observations_and_websocket(tmp_path: Path) -> No
     with sample.open("rb") as fh:
         up = client.post(
             "/api/videos/upload",
-            files={"file": ("person-bicycle-car-detection.mp4", fh, "video/mp4")},
+            files={"file": ("sentinel_synthetic_drone_surveillance_60fps.mp4", fh, "video/mp4")},
         )
     assert up.status_code == 200
     upload_name = up.json()["upload_name"]

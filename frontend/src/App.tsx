@@ -327,17 +327,9 @@ export default function App() {
             <Radio size={10} className="inline mr-1" />
             {wsConnected ? "LIVE STREAM" : "STANDBY"}
           </span>
-          <select
-            value={dataset}
-            onChange={(e) => {
-              setActiveRunId(null);
-              setDataset(e.target.value as DatasetMode);
-            }}
-            className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]"
-          >
-            <option value="real">Real Video (YOLO11n)</option>
-            <option value="synthetic">Synthetic Regression</option>
-          </select>
+          <span className="px-2 py-0.5 rounded bg-[#0E1729] border border-sky-500/30 text-[11px] text-sky-300 font-mono">
+            REAL VIDEO · CUSTOM YOLO11N
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -436,7 +428,7 @@ export default function App() {
               ) : (
                 <div className="h-[300px] flex flex-col items-center justify-center text-slate-400 gap-2">
                   <Eye size={28} className="text-slate-600" />
-                  <div>Synthetic textual dataset active — click <strong>Replay Live</strong> to stream video frames.</div>
+                  <div>No video frames loaded — select a video and click <strong>Replay Live</strong> or <strong>Upload MP4</strong>.</div>
                 </div>
               )}
 
@@ -478,6 +470,27 @@ export default function App() {
               <span className="font-mono text-[11px] text-slate-300">
                 {curSec}s / {totalSec}s · Frame {frames.length ? selectedIndex + 1 : 0}/{frames.length}
               </span>
+            </div>
+
+            {/* Real-Time Detected Objects (Bounding Boxes & Confidence %) */}
+            <div className="border-t border-slate-800/80 bg-[#070C17] px-3 py-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
+                Frame Detections ({(activeLive?.detections || selectedFrame?.detections || []).length}):
+              </span>
+              {(activeLive?.detections || selectedFrame?.detections || []).length > 0 ? (
+                (activeLive?.detections || selectedFrame?.detections || []).map((d, i) => (
+                  <span
+                    key={`${d.class_name}-${i}`}
+                    className="px-2 py-0.5 rounded bg-sky-950/60 border border-sky-500/30 font-mono text-[10px] text-sky-200"
+                  >
+                    {d.class_name}
+                    {d.track_id != null ? ` #${d.track_id}` : ""} · {(d.confidence * 100).toFixed(1)}% · [
+                    {Math.round(d.x_min)},{Math.round(d.y_min)},{Math.round(d.x_max)},{Math.round(d.y_max)}]
+                  </span>
+                ))
+              ) : (
+                <span className="text-[10px] text-slate-500">No objects detected in this frame.</span>
+              )}
             </div>
 
             {runProgress && (

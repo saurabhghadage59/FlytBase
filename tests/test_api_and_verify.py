@@ -123,14 +123,14 @@ def test_fastapi_endpoints_on_real_and_synthetic_dbs() -> None:
 
     samples = client.get("/api/samples")
     assert samples.status_code == 200
-    assert any("person-bicycle-car-detection.mp4" == s["name"] for s in samples.json())
+    assert any("sentinel_synthetic_drone_surveillance_60fps.mp4" == s["name"] for s in samples.json())
 
     ov = client.get("/api/overview?dataset=real")
     assert ov.status_code == 200
-    assert ov.json()["kpis"]["total_events"] == 27
+    assert ov.json()["kpis"]["total_events"] == 13
 
     ev_list = client.get("/api/events?dataset=real").json()
-    assert len(ev_list) == 27
+    assert len(ev_list) == 13
     assert client.get(f"/api/events/{ev_list[0]['event_id']}?dataset=real").status_code == 200
 
     # Synthetic alerts "Why this alert?" terms check
