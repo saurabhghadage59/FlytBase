@@ -23,6 +23,7 @@ from typing import Any
 
 import base64
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -37,6 +38,8 @@ from sentinel.app.agent import (
 from sentinel.app.api.stage_tracker import StageTracker
 from sentinel.app.api.watcher import SampleFolderWatcher
 from sentinel.app.config import PROJECT_ROOT
+
+load_dotenv(PROJECT_ROOT / ".env", override=False)
 from sentinel.app.dashboard.services.query_service import DashboardQueryService
 from sentinel.app.ingestion.simulated_telemetry import generate_simulated_telemetry
 from sentinel.app.intelligence import EventMemoryService

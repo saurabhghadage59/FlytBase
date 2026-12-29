@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
+from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 from sentinel.app.config import PROJECT_ROOT
@@ -120,6 +121,7 @@ class SentinelAnalystAgent:
     """Read-only conversational analyst over Sentinel's SQLite index."""
 
     def __init__(self, db_path: Path | str) -> None:
+        load_dotenv(PROJECT_ROOT / ".env", override=False)
         self.service = DashboardQueryService(db_path)
         self.llm_api_key = os.getenv("SENTINEL_LLM_API_KEY", "").strip()
         self.llm_model = os.getenv("SENTINEL_LLM_MODEL", "gpt-4o-mini").strip()
