@@ -1,0 +1,21 @@
+{
+  "source_video": "sentinel_synthetic_drone_surveillance_60fps.mp4",
+  "label_source": "pseudo_labels_from_pretrained_yolo11n_conf_0.35",
+  "epochs": 5,
+  "imgsz": 480,
+  "device": "cpu",
+  "dataset_counts": {
+    "train_images": 51,
+    "val_images": 13,
+    "train_boxes": 158,
+    "val_boxes": 56
+  },
+  "exported_weights": "models\\sentinel_yolo11n_custom.pt",
+  "validation_metrics": {
+    "metrics/precision(B)": 0.9246,
+    "metrics/recall(B)": 0.7344,
+    "metrics/mAP50(B)": 0.9108,
+    "metrics/mAP50-95(B)": 0.6914,
+    "fitness": 0.6914
+  }
+}

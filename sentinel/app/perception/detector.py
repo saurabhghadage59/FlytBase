@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 
+from sentinel.app.config import PROJECT_ROOT
 from sentinel.app.perception.detection_models import (
     SUPPORTED_COCO_CLASSES,
     Detection,
@@ -15,6 +17,19 @@ from sentinel.app.perception.detection_models import (
 )
 
 logger = logging.getLogger("sentinel.perception.detector")
+
+ALLOWED_CLASS_NAMES: frozenset[str] = frozenset(SUPPORTED_COCO_CLASSES.values())
+
+
+def default_model_weights() -> str:
+    """Prefer custom trained weights when present, otherwise ``yolo11n.pt``."""
+    env_w = os.getenv("SENTINEL_YOLO_WEIGHTS", "").strip()
+    if env_w:
+        return env_w
+    custom = PROJECT_ROOT / "models" / "sentinel_yolo11n_custom.pt"
+    if custom.is_file():
+        return str(custom)
+    return "yolo11n.pt"
 
 
 class DetectorInitializationError(RuntimeError):
@@ -24,7 +39,7 @@ class DetectorInitializationError(RuntimeError):
 class DetectorConfig(BaseModel):
     """Runtime configuration for the pretrained YOLO detector."""
 
-    model_weights: str = "yolo11n.pt"
+    model_weights: str = Field(default_factory=default_model_weights)
     confidence_threshold: float = Field(default=0.25, ge=0.01, le=0.99)
     img_size: int = Field(default=640, ge=160, le=1920)
     device: str = "auto"  # "auto" | "cpu" | "cuda" | "0"
@@ -94,8 +109,19 @@ class YoloObjectDetector:
 
             self._device = resolve_execution_device(self.config.device)
             self._model = YOLO(self.config.model_weights)
+            # Align supported class-ID mapping dynamically with model.names
+            model_names = getattr(self._model, "names", None)
+            if isinstance(model_names, dict):
+                self._active_classes = {
+                    int(k): str(v).lower()
+                    for k, v in model_names.items()
+                    if str(v).lower() in ALLOWED_CLASS_NAMES
+                }
+            else:
+                self._active_classes = dict(self.config.supported_classes)
+            weights_label = Path(self.config.model_weights).name
             self._model_version = (
-                f"{self.config.model_weights} (ultralytics {ultralytics.__version__})"
+                f"{weights_label} (ultralytics {ultralytics.__version__})"
             )
             logger.info(
                 "Initialized YOLO detector '%s' on device='%s'.",
@@ -116,6 +142,7 @@ class YoloObjectDetector:
         if not path.is_file():
             raise FileNotFoundError(f"Frame image not found: {path.name}")
 
+        active_classes = getattr(self, "_active_classes", self.config.supported_classes)
         if self.config.enable_tracking:
             try:
                 results = self._model.track(
@@ -123,7 +150,7 @@ class YoloObjectDetector:
                     conf=self.config.confidence_threshold,
                     imgsz=self.config.img_size,
                     device=self._device,
-                    classes=list(self.config.supported_classes.keys()),
+                    classes=list(active_classes.keys()),
                     persist=True,
                     verbose=False,
                 )
@@ -134,7 +161,7 @@ class YoloObjectDetector:
                     conf=self.config.confidence_threshold,
                     imgsz=self.config.img_size,
                     device=self._device,
-                    classes=list(self.config.supported_classes.keys()),
+                    classes=list(active_classes.keys()),
                     verbose=False,
                 )
         else:
@@ -143,7 +170,7 @@ class YoloObjectDetector:
                 conf=self.config.confidence_threshold,
                 imgsz=self.config.img_size,
                 device=self._device,
-                classes=list(self.config.supported_classes.keys()),
+                classes=list(active_classes.keys()),
                 verbose=False,
             )
 
@@ -164,7 +191,7 @@ class YoloObjectDetector:
                 det_seq = 1
                 for xyxy, cls_val, conf_val, tid in zip(xyxy_list, cls_list, conf_list, raw_ids):
                     cls_id = int(cls_val)
-                    cls_name = self.config.supported_classes.get(cls_id)
+                    cls_name = active_classes.get(cls_id)
                     if cls_name is None:
                         continue
                     x1, y1, x2, y2 = (float(v) for v in xyxy)
