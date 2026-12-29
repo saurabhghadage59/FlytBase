@@ -19,6 +19,16 @@ async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  zones: () =>
+    jsonFetch<
+      Array<{
+        zone_id: string;
+        display_name: string;
+        sensitivity: number;
+        is_restricted: boolean;
+        polygon: number[][];
+      }>
+    >("/api/zones"),
   overview: (dataset: DatasetMode) =>
     jsonFetch<OverviewData>(`/api/overview?dataset=${dataset}`),
   samples: () =>

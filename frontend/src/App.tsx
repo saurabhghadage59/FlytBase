@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   Bike,
+  Camera,
   Car,
   ChevronLeft,
   ChevronRight,
@@ -12,6 +13,7 @@ import {
   Play,
   Radio,
   Shield,
+  Square,
   Upload,
   User,
 } from "lucide-react";
@@ -83,7 +85,35 @@ export default function App() {
   // Video & overlay playback
   const [isPlaying, setIsPlaying] = useState(false);
   const [mainTab, setMainTab] = useState<"monitor" | "alerts">("monitor");
+  const [inputMode, setInputMode] = useState<"upload" | "camera">("upload");
   const [bottomTab, setBottomTab] = useState<"insights" | "log">("insights");
+
+  // Live Camera state
+  const [zonesCfg, setZonesCfg] = useState<Array<{ zone_id: string; display_name: string; polygon: number[][] }>>([]);
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState<string>("");
+  const [camActive, setCamActive] = useState(false);
+  const [camStatus, setCamStatus] = useState<"idle" | "connecting" | "streaming" | "error">("idle");
+  const [camError, setCamError] = useState<string | null>(null);
+  const [camFps, setCamFps] = useState<number>(0);
+  const [camDelayMs, setCamDelayMs] = useState<number>(0);
+  const [camServerMs, setCamServerMs] = useState<number>(0);
+  const [camSimTimeEnabled, setCamSimTimeEnabled] = useState(false);
+  const [camSimTime, setCamSimTime] = useState("00:01");
+  const [camDetections, setCamDetections] = useState<Array<Record<string, any>>>([]);
+  const [camTelemetryLabel, setCamTelemetryLabel] = useState<string>("SIMULATED TELEMETRY — NOT REAL FLIGHT DATA");
+  const [camAlertSaved, setCamAlertSaved] = useState<boolean>(false);
+
+  const camVideoRef = useRef<HTMLVideoElement | null>(null);
+  const camOverlayRef = useRef<HTMLCanvasElement | null>(null);
+  const camCaptureRef = useRef<HTMLCanvasElement | null>(null);
+  const camStreamRef = useRef<MediaStream | null>(null);
+  const camWsRef = useRef<WebSocket | null>(null);
+  const camLoopTimerRef = useRef<number | null>(null);
+  const camRunningRef = useRef<boolean>(false);
+  const camSeqRef = useRef<number>(0);
+  const camSentAtRef = useRef<number>(0);
+  const camTimestampsRef = useRef<number[]>([]);
   const [opNote, setOpNote] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState("");
@@ -122,7 +152,240 @@ export default function App() {
   useEffect(() => {
     setSelectedFrameId(null);
     loadSnapshot(dataset, activeRunId);
+    api.zones().then(setZonesCfg).catch(() => {});
   }, [dataset]);
+
+  useEffect(() => {
+    if (inputMode !== "camera") return;
+    if (!navigator.mediaDevices?.enumerateDevices) {
+      setCamError("Browser camera API (navigator.mediaDevices) is unavailable in this context.");
+      return;
+    }
+    navigator.mediaDevices
+      .enumerateDevices()
+      .then((devs) => {
+        const vids = devs.filter((d) => d.kind === "videoinput");
+        setCameras(vids);
+        if (vids.length && !selectedCameraId) setSelectedCameraId(vids[0].deviceId);
+      })
+      .catch((err) => setCamError(err instanceof Error ? err.message : "Unable to list cameras."));
+  }, [inputMode]);
+
+  const stopLiveCamera = () => {
+    camRunningRef.current = false;
+    if (camLoopTimerRef.current !== null) {
+      window.clearTimeout(camLoopTimerRef.current);
+      camLoopTimerRef.current = null;
+    }
+    if (camWsRef.current) {
+      try {
+        camWsRef.current.send(JSON.stringify({ type: "stop" }));
+        camWsRef.current.close();
+      } catch {}
+      camWsRef.current = null;
+    }
+    if (camStreamRef.current) {
+      camStreamRef.current.getTracks().forEach((t) => t.stop());
+      camStreamRef.current = null;
+    }
+    if (camVideoRef.current) {
+      camVideoRef.current.srcObject = null;
+    }
+    setCamActive(false);
+    setCamStatus("idle");
+    setCamFps(0);
+  };
+
+  useEffect(() => () => stopLiveCamera(), []);
+
+  const drawCameraOverlay = (dets: Array<Record<string, any>>) => {
+    const video = camVideoRef.current;
+    const canvas = camOverlayRef.current;
+    if (!video || !canvas) return;
+    const vw = video.videoWidth || 640;
+    const vh = video.videoHeight || 480;
+    if (canvas.width !== vw || canvas.height !== vh) {
+      canvas.width = vw;
+      canvas.height = vh;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, vw, vh);
+
+    // Draw configured image-space zone polygons
+    const zoneColors: Record<string, string> = {
+      main_gate: "rgba(56, 189, 248, 0.75)",
+      parking: "rgba(34, 197, 94, 0.75)",
+      restricted_gate: "rgba(239, 68, 68, 0.85)",
+      perimeter: "rgba(245, 158, 11, 0.75)",
+    };
+    for (const z of zonesCfg) {
+      if (!z.polygon || z.polygon.length < 3) continue;
+      const isNorm = z.polygon.every((p) => p[0] <= 1 && p[1] <= 1);
+      ctx.beginPath();
+      z.polygon.forEach((pt, idx) => {
+        const px = isNorm ? pt[0] * vw : pt[0];
+        const py = isNorm ? pt[1] * vh : pt[1];
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      const col = zoneColors[z.zone_id] || "rgba(148, 163, 184, 0.7)";
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      const firstPt = z.polygon[0];
+      ctx.fillStyle = col;
+      ctx.font = "11px monospace";
+      ctx.fillText(z.display_name.toUpperCase(), (isNorm ? firstPt[0] * vw : firstPt[0]) + 6, (isNorm ? firstPt[1] * vh : firstPt[1]) + 14);
+    }
+
+    // Draw live YOLO11n + ByteTrack boxes
+    for (const d of dets) {
+      const x1 = Number(d.x_min);
+      const y1 = Number(d.y_min);
+      const w = Number(d.x_max) - x1;
+      const h = Number(d.y_max) - y1;
+      ctx.strokeStyle = "#38BDF8";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x1, y1, w, h);
+      const tid = d.track_id != null ? ` #${d.track_id}` : "";
+      const label = `${d.class_name}${tid} ${(Number(d.confidence) * 100).toFixed(0)}%`;
+      ctx.font = "bold 12px monospace";
+      const tw = ctx.measureText(label).width + 8;
+      ctx.fillStyle = "rgba(14, 23, 41, 0.85)";
+      ctx.fillRect(x1, Math.max(0, y1 - 18), tw, 18);
+      ctx.fillStyle = "#38BDF8";
+      ctx.fillText(label, x1 + 4, Math.max(13, y1 - 5));
+    }
+  };
+
+  const sendNextCameraFrame = () => {
+    if (!camRunningRef.current) return;
+    const ws = camWsRef.current;
+    const video = camVideoRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN || !video || video.readyState < 2) {
+      camLoopTimerRef.current = window.setTimeout(sendNextCameraFrame, 100);
+      return;
+    }
+    const vw = video.videoWidth || 640;
+    const vh = video.videoHeight || 480;
+    if (!camCaptureRef.current) camCaptureRef.current = document.createElement("canvas");
+    const cap = camCaptureRef.current;
+    cap.width = vw;
+    cap.height = vh;
+    const cctx = cap.getContext("2d");
+    if (!cctx) return;
+    cctx.drawImage(video, 0, 0, vw, vh);
+    const b64 = cap.toDataURL("image/jpeg", 0.78);
+    camSeqRef.current += 1;
+    camSentAtRef.current = performance.now();
+    ws.send(JSON.stringify({ type: "frame", image_b64: b64, seq: camSeqRef.current }));
+  };
+
+  const startLiveCamera = async () => {
+    stopLiveCamera();
+    setCamError(null);
+    setError(null);
+    setCamDetections([]);
+    setObservations([]);
+    setAlerts([]);
+    setSelectedAlert(null);
+    setCamAlertSaved(false);
+    setCamStatus("connecting");
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCamStatus("error");
+      setCamError("Camera capture requires HTTPS or localhost with navigator.mediaDevices.getUserMedia.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          deviceId: selectedCameraId ? { exact: selectedCameraId } : undefined,
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+        },
+        audio: false,
+      });
+      camStreamRef.current = stream;
+      if (camVideoRef.current) {
+        camVideoRef.current.srcObject = stream;
+        await camVideoRef.current.play();
+      }
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      setCameras(devs.filter((d) => d.kind === "videoinput"));
+
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const params = new URLSearchParams({ zone });
+      if (camSimTimeEnabled && camSimTime.trim()) params.set("simulated_time", camSimTime.trim());
+      const wsUrl = `${proto}//${window.location.host}/api/ws/live-camera?${params.toString()}`;
+      const ws = new WebSocket(wsUrl);
+      camWsRef.current = ws;
+      camRunningRef.current = true;
+      camSeqRef.current = 0;
+      camTimestampsRef.current = [];
+
+      ws.onopen = () => {
+        setCamActive(true);
+        setCamStatus("streaming");
+      };
+
+      ws.onmessage = (evt) => {
+        const msg = JSON.parse(evt.data);
+        if (msg.type === "session_ready") {
+          setCamTelemetryLabel(msg.simulated_telemetry_label || "SIMULATED TELEMETRY — NOT REAL FLIGHT DATA");
+          sendNextCameraFrame();
+        } else if (msg.type === "camera_result") {
+          const now = performance.now();
+          const rtt = Math.round(now - camSentAtRef.current);
+          setCamDelayMs(rtt);
+          setCamServerMs(Math.round(msg.processing_ms || 0));
+          camTimestampsRef.current = [...camTimestampsRef.current.filter((t) => now - t <= 2000), now];
+          const span = camTimestampsRef.current.length > 1 ? (now - camTimestampsRef.current[0]) / 1000 : 0;
+          setCamFps(span > 0 ? Number(((camTimestampsRef.current.length - 1) / span).toFixed(1)) : 0);
+
+          const dets = msg.detections || [];
+          setCamDetections(dets);
+          drawCameraOverlay(dets);
+          if (msg.alert_evidence_saved) setCamAlertSaved(true);
+          if (msg.observations?.length) {
+            setObservations((prev) => [...msg.observations, ...prev].slice(0, 120));
+          }
+          if (msg.alerts) {
+            setAlerts(msg.alerts);
+          }
+
+          // Strict backpressure: schedule next frame ONLY after previous result returns (~5 fps target)
+          if (camRunningRef.current) {
+            const delay = Math.max(0, 200 - rtt);
+            camLoopTimerRef.current = window.setTimeout(sendNextCameraFrame, delay);
+          }
+        } else if (msg.type === "vlm_update" && msg.frame_id && msg.vlm) {
+          setVlmNotes((prev) => ({ ...prev, [msg.frame_id]: msg.vlm }));
+        }
+      };
+
+      ws.onerror = () => {
+        setCamStatus("error");
+        setCamError("WebSocket connection error on /api/ws/live-camera.");
+        stopLiveCamera();
+      };
+      ws.onclose = () => {
+        if (camRunningRef.current) stopLiveCamera();
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setCamStatus("error");
+      if (msg.toLowerCase().includes("permission") || msg.toLowerCase().includes("notallowed")) {
+        setCamError("Camera permission denied. Allow camera access in your browser and retry.");
+      } else {
+        setCamError(`Camera error: ${msg}`);
+      }
+      stopLiveCamera();
+    }
+  };
 
   useEffect(() => {
     if (!activeRunId) return;
@@ -364,41 +627,111 @@ export default function App() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <select
-            value={chosenSample}
-            onChange={(e) => setChosenSample(e.target.value)}
-            className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]"
-          >
-            {samples.map((s) => (
-              <option key={s.name} value={s.name}>{s.name}</option>
-            ))}
-          </select>
-          <label className="cursor-pointer px-2 py-1 rounded border border-slate-700/80 bg-[#0E1729] hover:bg-slate-800 flex items-center gap-1">
-            <Upload size={11} /> {uploadFile ? uploadFile.name.slice(0, 14) : "Upload MP4"}
-            <input type="file" accept=".mp4,.avi,.mov,.mkv" className="hidden" onChange={(e) => setUploadFile(e.target.files?.[0] || null)} />
-          </label>
-          <select value={zone} onChange={(e) => setZone(e.target.value)} className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]">
-            {["main_gate", "parking", "warehouse", "restricted_gate", "perimeter", "control_room_exterior"].map((z) => (
-              <option key={z} value={z}>{z}</option>
-            ))}
-          </select>
-          <select value={samplingInterval} onChange={(e) => setSamplingInterval(Number(e.target.value))} className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]">
-            <option value={0.5}>2 FPS</option>
-            <option value={1.0}>1 FPS</option>
-            <option value={2.0}>0.5 FPS</option>
-          </select>
-          <button onClick={handleStartLiveReplay} className="px-3 py-1 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold flex items-center gap-1">
-            <Play size={11} /> Replay Live
-          </button>
+          <div className="flex items-center gap-1 bg-[#060B16] border border-slate-800 rounded p-0.5 mr-1">
+            <button
+              onClick={() => {
+                stopLiveCamera();
+                setInputMode("upload");
+              }}
+              className={`px-2 py-1 rounded text-[11px] font-semibold ${inputMode === "upload" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:text-slate-200"}`}
+            >
+              Video / Upload
+            </button>
+            <button
+              onClick={() => setInputMode("camera")}
+              className={`px-2 py-1 rounded text-[11px] font-semibold flex items-center gap-1 ${inputMode === "camera" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : "text-slate-400 hover:text-slate-200"}`}
+            >
+              <Camera size={11} /> Live Camera
+            </button>
+          </div>
+
+          {inputMode === "upload" ? (
+            <>
+              <select
+                value={chosenSample}
+                onChange={(e) => setChosenSample(e.target.value)}
+                className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]"
+              >
+                {samples.map((s) => (
+                  <option key={s.name} value={s.name}>{s.name}</option>
+                ))}
+              </select>
+              <label className="cursor-pointer px-2 py-1 rounded border border-slate-700/80 bg-[#0E1729] hover:bg-slate-800 flex items-center gap-1">
+                <Upload size={11} /> {uploadFile ? uploadFile.name.slice(0, 14) : "Upload MP4"}
+                <input type="file" accept=".mp4,.avi,.mov,.mkv" className="hidden" onChange={(e) => setUploadFile(e.target.files?.[0] || null)} />
+              </label>
+              <select value={zone} onChange={(e) => setZone(e.target.value)} className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]">
+                {["main_gate", "parking", "warehouse", "restricted_gate", "perimeter", "control_room_exterior"].map((z) => (
+                  <option key={z} value={z}>{z}</option>
+                ))}
+              </select>
+              <select value={samplingInterval} onChange={(e) => setSamplingInterval(Number(e.target.value))} className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]">
+                <option value={0.5}>2 FPS</option>
+                <option value={1.0}>1 FPS</option>
+                <option value={2.0}>0.5 FPS</option>
+              </select>
+              <button onClick={handleStartLiveReplay} className="px-3 py-1 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold flex items-center gap-1">
+                <Play size={11} /> Replay Live
+              </button>
+            </>
+          ) : (
+            <>
+              <select
+                value={selectedCameraId}
+                onChange={(e) => setSelectedCameraId(e.target.value)}
+                className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px] max-w-[160px]"
+              >
+                {cameras.length === 0 ? (
+                  <option value="">Default Camera</option>
+                ) : (
+                  cameras.map((c, idx) => (
+                    <option key={c.deviceId || idx} value={c.deviceId}>
+                      {c.label || `Camera ${idx + 1}`}
+                    </option>
+                  ))
+                )}
+              </select>
+              <select value={zone} onChange={(e) => setZone(e.target.value)} className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]">
+                {["main_gate", "parking", "warehouse", "restricted_gate", "perimeter", "control_room_exterior"].map((z) => (
+                  <option key={z} value={z}>{z}</option>
+                ))}
+              </select>
+              <label className="flex items-center gap-1 bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]">
+                <input
+                  type="checkbox"
+                  checked={camSimTimeEnabled}
+                  onChange={(e) => setCamSimTimeEnabled(e.target.checked)}
+                />
+                <span>Sim Time</span>
+                {camSimTimeEnabled && (
+                  <input
+                    value={camSimTime}
+                    onChange={(e) => setCamSimTime(e.target.value)}
+                    placeholder="00:01"
+                    className="w-12 bg-[#060B16] border border-slate-700 rounded px-1 text-[11px] font-mono"
+                  />
+                )}
+              </label>
+              {!camActive ? (
+                <button onClick={startLiveCamera} className="px-3 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold flex items-center gap-1">
+                  <Play size={11} /> Start
+                </button>
+              ) : (
+                <button onClick={stopLiveCamera} className="px-3 py-1 rounded bg-red-500 hover:bg-red-400 text-white font-semibold flex items-center gap-1">
+                  <Square size={11} /> Stop
+                </button>
+              )}
+            </>
+          )}
           <button onClick={() => setChatOpen((v) => !v)} className="px-2.5 py-1 rounded border border-sky-500/40 text-sky-300 hover:bg-sky-950/50 flex items-center gap-1">
             <MessageSquare size={11} /> Ask Sentinel
           </button>
         </div>
       </header>
 
-      {error && (
+      {(error || camError) && (
         <div className="mx-3 mt-2 rounded border border-red-500/40 bg-red-950/60 px-3 py-1.5 text-red-200">
-          {error}
+          {camError || error}
         </div>
       )}
 
@@ -640,7 +973,41 @@ export default function App() {
           {/* HERO VIDEO + ANNOTATED VIEWPORT */}
           <div className="rounded-lg border border-slate-800 bg-[#0A1120] overflow-hidden shadow-xl">
             <div className="relative bg-black">
-              {selectedFrame?.video_id ? (
+              {inputMode === "camera" ? (
+                <div className="relative bg-black flex items-center justify-center min-h-[320px]">
+                  <video
+                    ref={camVideoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="w-full max-h-[360px] object-contain bg-black"
+                  />
+                  <canvas
+                    ref={camOverlayRef}
+                    className="absolute inset-0 w-full h-full pointer-events-none object-contain"
+                  />
+                  <div className="absolute top-2 left-2 flex flex-wrap gap-1.5">
+                    <span className={`px-2 py-0.5 rounded bg-black/80 border text-[10px] font-mono ${camStatus === "streaming" ? "border-emerald-500/50 text-emerald-300" : "border-slate-700 text-slate-300"}`}>
+                      WS: {camStatus.toUpperCase()}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-black/80 border border-sky-500/40 text-[10px] font-mono text-sky-300">
+                      {camFps.toFixed(1)} FPS · RTT {camDelayMs}ms (Inf {camServerMs}ms)
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-black/80 border border-amber-500/40 text-[10px] font-mono text-amber-300">
+                      {camSimTimeEnabled ? `SIM TIME ${camSimTime}` : "REAL TIME"} · {camAlertSaved ? "ALERT EVIDENCE SAVED" : "NO RAW VIDEO STORED"}
+                    </span>
+                  </div>
+                  {!camActive && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 text-slate-300 gap-2 pointer-events-none">
+                      <Camera size={28} className="text-emerald-400" />
+                      <div>Select a camera and click <strong>Start</strong> to stream ~5 FPS over WebSocket.</div>
+                    </div>
+                  )}
+                  <div className="absolute bottom-2 left-2 rounded bg-black/80 border border-slate-700/80 px-2.5 py-1 font-mono text-[10px] text-amber-300">
+                    {camTelemetryLabel} · Detections: {camDetections.length}
+                  </div>
+                </div>
+              ) : selectedFrame?.video_id ? (
                 <div className="grid md:grid-cols-2 gap-0.5 bg-slate-900">
                   <div className="relative">
                     <img

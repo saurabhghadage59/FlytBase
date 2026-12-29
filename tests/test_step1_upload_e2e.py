@@ -118,3 +118,54 @@ def test_operator_escalation_persistence_on_synthetic_db(tmp_path: Path) -> None
     detail = client.get(f"/api/alerts/{aid}?dataset=synthetic").json()
     assert detail["status"] == "acknowledged"
     assert len(detail["operator_actions"]) == 1
+
+
+def test_live_camera_ws_backpressure_and_alert_evidence(tmp_path: Path) -> None:
+    import base64
+    import shutil
+    import cv2
+
+    sample = Path("data/samples/sentinel_synthetic_drone_surveillance_60fps.mp4")
+    assert sample.is_file()
+
+    cap = cv2.VideoCapture(str(sample))
+    jpegs: list[str] = []
+    for idx in range(5):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, idx * 30)
+        ok, frame = cap.read()
+        assert ok
+        ok_enc, buf = cv2.imencode(".jpg", frame)
+        assert ok_enc
+        jpegs.append("data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii"))
+    cap.release()
+
+    app = create_app(db_path=tmp_path / "dummy.db", enable_watcher=False)
+    client = TestClient(app)
+    session_id = ""
+    try:
+        with client.websocket_connect("/api/ws/live-camera?zone=restricted_gate&simulated_time=00:01") as ws:
+            ready = ws.receive_json()
+            assert ready["type"] == "session_ready"
+            session_id = ready["session_id"]
+
+            results = []
+            for seq, b64 in enumerate(jpegs, start=1):
+                ws.send_json({"type": "frame", "image_b64": b64, "seq": seq})
+                res = ws.receive_json()
+                while res.get("type") == "vlm_update":
+                    res = ws.receive_json()
+                assert res["type"] == "camera_result"
+                assert res["simulated_telemetry"]["simulated"] is True
+                assert res["simulated_time_active"] is True
+                results.append(res)
+
+            ws.send_json({"type": "stop"})
+
+        assert any(len(r["detections"]) > 0 for r in results)
+        assert any(len(r["observations"]) > 0 for r in results)
+        assert any(r["alert_evidence_saved"] for r in results)
+        ev_dir = Path("data/frames/camera_evidence") / session_id
+        assert ev_dir.is_dir() and any(ev_dir.glob("*_annotated.jpg"))
+    finally:
+        if session_id:
+            shutil.rmtree(Path("data/frames/camera_evidence") / session_id, ignore_errors=True)
