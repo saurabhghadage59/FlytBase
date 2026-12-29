@@ -109,12 +109,17 @@ upload_security_scoring:
   model_path: models/visdrone_yolo11m_best.pt
   imgsz: 960
   conf: 0.25
+  person_conf: 0.20
+  vehicle_conf: 0.25
+  tile_grid: 2
+  tile_overlap: 0.20
+  nms_iou_threshold: 0.45
   target_fps: 5.0
-  restricted_zone_points: 40
+  restricted_zone_points: 0
   night_points: 30
   long_stay_points: 20
   repeat_visit_points: 10
-  alert_threshold: 70
+  alert_threshold: 50
   long_stay_min_seconds: 5.0
   repeat_gap_seconds: 2.0
   night_start_hour: 22

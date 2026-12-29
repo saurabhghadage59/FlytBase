@@ -21,11 +21,12 @@ def test_upload_scoring_config_and_class_mapping() -> None:
     assert cfg.imgsz == 960
     assert cfg.conf == 0.25
     assert cfg.target_fps == 5.0
-    assert cfg.restricted_zone_points == 40
+    assert cfg.restricted_zone_points == 0
     assert cfg.night_points == 30
     assert cfg.long_stay_points == 20
     assert cfg.repeat_visit_points == 10
-    assert cfg.alert_threshold == 70
+    assert cfg.alert_threshold == 50
+    assert cfg.person_conf == 0.20
 
     assert VISDRONE_CLASS_MAP["pedestrian"] == "person"
     assert VISDRONE_CLASS_MAP["people"] == "person"
@@ -53,7 +54,6 @@ def test_unknown_location_time_and_zero_zone_points_without_polygon(tmp_path: Pa
     )
     assert res["location"] == "unknown"
     assert res["start_time"] == "unknown"
-    assert res["has_user_zone"] is False
     assert Path(res["annotated_video_path"]).is_file()
     assert res["counts"]["frames_processed"] == 10
     assert res["counts"]["total_detections"] == 0

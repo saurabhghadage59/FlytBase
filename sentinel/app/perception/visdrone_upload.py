@@ -1,26 +1,33 @@
-"""Real-only uploaded drone video analysis using VisDrone YOLO11m + ByteTrack.
+"""Real-only uploaded drone video analysis using VisDrone YOLO11m + Tiling + ByteTrack + VLM.
 
 Processes uploaded videos at ~5 FPS with ``dronefreak/visdrone-yolo11m``
-(``imgsz=960``, ``conf=0.25``), maps VisDrone classes to canonical labels,
-logs each track once with first/last seen times and frame IDs, computes
-config-driven 0-100 security scores (zone=40, night=30, long_stay=20,
-repeat_visit=10; alert >= 70), and saves an annotated MP4 video.
+(``imgsz=960``, ``person_conf=0.20``, ``vehicle_conf=0.25``) on overlapping tiles,
+merges duplicate boxes via class-aware NMS, tracks objects with Ultralytics
+BYTETracker, computes config-driven 0-100 security scores (zone=0, night=30,
+long_stay=20, repeat_visit=10; alert >= 50), saves an annotated MP4 video,
+and optionally describes tracked people/vehicles via the .env vision model.
 """
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
+import os
 import re
 import shutil
 import subprocess
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import cv2
 import numpy as np
+import requests
 import yaml
+from dotenv import load_dotenv
 
 from sentinel.app.config import PROJECT_ROOT
 
@@ -37,9 +44,16 @@ VISDRONE_CLASS_MAP: dict[str, str] = {
     "motor": "bike",
 }
 
-ZONE_MOVEMENT_WARNING = (
-    "Warning: Image-space zones are unreliable if the drone camera moves or pans."
-)
+CANONICAL_CLASS_IDS: dict[str, int] = {
+    "person": 0,
+    "bicycle": 1,
+    "car": 2,
+    "van": 3,
+    "truck": 4,
+    "bus": 5,
+    "bike": 6,
+}
+ID_TO_CANONICAL: dict[int, str] = {v: k for k, v in CANONICAL_CLASS_IDS.items()}
 
 
 @dataclass(frozen=True)
@@ -50,12 +64,17 @@ class UploadScoringConfig:
     model_path: str = "models/visdrone_yolo11m_best.pt"
     imgsz: int = 960
     conf: float = 0.25
+    person_conf: float = 0.20
+    vehicle_conf: float = 0.25
+    tile_grid: int = 2
+    tile_overlap: float = 0.20
+    nms_iou_threshold: float = 0.45
     target_fps: float = 5.0
-    restricted_zone_points: int = 40
+    restricted_zone_points: int = 0
     night_points: int = 30
     long_stay_points: int = 20
     repeat_visit_points: int = 10
-    alert_threshold: int = 70
+    alert_threshold: int = 50
     long_stay_min_seconds: float = 5.0
     repeat_gap_seconds: float = 2.0
     night_start_hour: int = 22
@@ -83,12 +102,17 @@ def load_upload_scoring_config(
         model_path=str(section.get("model_path", "models/visdrone_yolo11m_best.pt")),
         imgsz=int(section.get("imgsz", 960)),
         conf=float(section.get("conf", 0.25)),
+        person_conf=float(section.get("person_conf", 0.20)),
+        vehicle_conf=float(section.get("vehicle_conf", 0.25)),
+        tile_grid=int(section.get("tile_grid", 2)),
+        tile_overlap=float(section.get("tile_overlap", 0.20)),
+        nms_iou_threshold=float(section.get("nms_iou_threshold", 0.45)),
         target_fps=float(section.get("target_fps", 5.0)),
-        restricted_zone_points=int(section.get("restricted_zone_points", 40)),
+        restricted_zone_points=int(section.get("restricted_zone_points", 0)),
         night_points=int(section.get("night_points", 30)),
         long_stay_points=int(section.get("long_stay_points", 20)),
         repeat_visit_points=int(section.get("repeat_visit_points", 10)),
-        alert_threshold=int(section.get("alert_threshold", 70)),
+        alert_threshold=int(section.get("alert_threshold", 50)),
         long_stay_min_seconds=float(section.get("long_stay_min_seconds", 5.0)),
         repeat_gap_seconds=float(section.get("repeat_gap_seconds", 2.0)),
         night_start_hour=int(section.get("night_start_hour", 22)),
@@ -96,36 +120,147 @@ def load_upload_scoring_config(
     )
 
 
-def point_in_polygon(
-    x: float,
-    y: float,
-    polygon: list[tuple[float, float]] | list[list[float]] | None,
-) -> bool:
-    """Return True if normalized point ``(x, y)`` lies inside ``polygon``.
+class _DetBatch:
+    """Minimal NumPy detection container compatible with Ultralytics BYTETracker."""
 
-    Args:
-        x: Normalized horizontal coordinate in [0, 1].
-        y: Normalized vertical coordinate in [0, 1].
-        polygon: List of at least 3 ``(x, y)`` vertices.
+    def __init__(self, xyxy: np.ndarray, conf: np.ndarray, cls: np.ndarray) -> None:
+        self.xyxy = xyxy.astype(np.float32) if len(xyxy) else np.zeros((0, 4), dtype=np.float32)
+        self.conf = conf.astype(np.float32) if len(conf) else np.zeros((0,), dtype=np.float32)
+        self.cls = cls.astype(np.float32) if len(cls) else np.zeros((0,), dtype=np.float32)
+        if len(self.xyxy):
+            w = self.xyxy[:, 2] - self.xyxy[:, 0]
+            h = self.xyxy[:, 3] - self.xyxy[:, 1]
+            cx = self.xyxy[:, 0] + w / 2.0
+            cy = self.xyxy[:, 1] + h / 2.0
+            self.xywh = np.stack([cx, cy, w, h], axis=1).astype(np.float32)
+        else:
+            self.xywh = np.zeros((0, 4), dtype=np.float32)
 
-    Returns:
-        True if inside polygon, False when no valid polygon is provided or outside.
-    """
-    if not polygon or len(polygon) < 3:
-        return False
-    inside = False
-    n = len(polygon)
-    j = n - 1
-    for i in range(n):
-        xi, yi = float(polygon[i][0]), float(polygon[i][1])
-        xj, yj = float(polygon[j][0]), float(polygon[j][1])
-        intersects = ((yi > y) != (yj > y)) and (
-            x < (xj - xi) * (y - yi) / ((yj - yi) if (yj - yi) != 0 else 1e-12) + xi
+    def __len__(self) -> int:
+        return len(self.conf)
+
+    def __getitem__(self, mask: Any) -> "_DetBatch":
+        return _DetBatch(self.xyxy[mask], self.conf[mask], self.cls[mask])
+
+
+def _compute_iou(box: np.ndarray, others: np.ndarray) -> np.ndarray:
+    x1 = np.maximum(box[0], others[:, 0])
+    y1 = np.maximum(box[1], others[:, 1])
+    x2 = np.minimum(box[2], others[:, 2])
+    y2 = np.minimum(box[3], others[:, 3])
+    inter = np.maximum(0.0, x2 - x1) * np.maximum(0.0, y2 - y1)
+    area_a = max(0.0, (box[2] - box[0]) * (box[3] - box[1]))
+    area_b = np.maximum(0.0, (others[:, 2] - others[:, 0]) * (others[:, 3] - others[:, 1]))
+    union = np.maximum(1e-6, area_a + area_b - inter)
+    return inter / union
+
+
+def merge_duplicate_boxes(
+    boxes_xyxy: list[list[float]],
+    confs: list[float],
+    cls_ids: list[int],
+    iou_threshold: float = 0.45,
+) -> _DetBatch:
+    """Apply class-aware NMS to merge duplicate detections across overlapping tiles."""
+    if not boxes_xyxy:
+        return _DetBatch(
+            np.zeros((0, 4), dtype=np.float32),
+            np.zeros((0,), dtype=np.float32),
+            np.zeros((0,), dtype=np.float32),
         )
-        if intersects:
-            inside = not inside
-        j = i
-    return inside
+    arr_boxes = np.array(boxes_xyxy, dtype=np.float32)
+    arr_confs = np.array(confs, dtype=np.float32)
+    arr_cls = np.array(cls_ids, dtype=np.int32)
+
+    keep_indices: list[int] = []
+    for cid in np.unique(arr_cls):
+        cls_mask = np.where(arr_cls == cid)[0]
+        order = cls_mask[np.argsort(-arr_confs[cls_mask])]
+        while len(order) > 0:
+            cur = int(order[0])
+            keep_indices.append(cur)
+            if len(order) == 1:
+                break
+            rest = order[1:]
+            ious = _compute_iou(arr_boxes[cur], arr_boxes[rest])
+            order = rest[ious <= iou_threshold]
+
+    keep_indices.sort(key=lambda idx: -arr_confs[idx])
+    return _DetBatch(
+        arr_boxes[keep_indices],
+        arr_confs[keep_indices],
+        arr_cls[keep_indices],
+    )
+
+
+def _generate_tiles(
+    width: int, height: int, grid: int = 2, overlap: float = 0.20
+) -> list[tuple[int, int, int, int]]:
+    """Return full frame + overlapping ``grid x grid`` tile regions ``(x1, y1, x2, y2)``."""
+    regions: list[tuple[int, int, int, int]] = [(0, 0, width, height)]
+    if grid <= 1:
+        return regions
+    tile_w = int(round(width / (grid - (grid - 1) * overlap)))
+    tile_h = int(round(height / (grid - (grid - 1) * overlap)))
+    stride_x = max(1, int(round(tile_w * (1.0 - overlap))))
+    stride_y = max(1, int(round(tile_h * (1.0 - overlap))))
+    for gy in range(grid):
+        y1 = min(max(0, height - tile_h), gy * stride_y)
+        y2 = min(height, y1 + tile_h)
+        for gx in range(grid):
+            x1 = min(max(0, width - tile_w), gx * stride_x)
+            x2 = min(width, x1 + tile_w)
+            regions.append((x1, y1, x2, y2))
+    return regions
+
+
+def detect_frame_tiled(
+    model: Any,
+    frame: np.ndarray,
+    cfg: UploadScoringConfig,
+    *,
+    use_tiling: bool = True,
+) -> _DetBatch:
+    """Run VisDrone YOLO11m on overlapping tiles (or full frame) and merge duplicates."""
+    height, width = frame.shape[:2]
+    regions = (
+        _generate_tiles(width, height, grid=cfg.tile_grid, overlap=cfg.tile_overlap)
+        if use_tiling
+        else [(0, 0, width, height)]
+    )
+    min_conf = min(cfg.person_conf, cfg.vehicle_conf)
+
+    raw_boxes: list[list[float]] = []
+    raw_confs: list[float] = []
+    raw_cls: list[int] = []
+
+    for x1_off, y1_off, x2_off, y2_off in regions:
+        crop = frame[y1_off:y2_off, x1_off:x2_off]
+        res = model.predict(crop, imgsz=cfg.imgsz, conf=min_conf, verbose=False)
+        boxes = res[0].boxes if res else None
+        names = res[0].names if res else model.names
+        if boxes is None or len(boxes) == 0:
+            continue
+        xyxy_all = boxes.xyxy.cpu().numpy()
+        conf_all = boxes.conf.cpu().numpy()
+        cls_all = boxes.cls.cpu().numpy()
+        for i in range(len(xyxy_all)):
+            raw_name = str(names.get(int(cls_all[i]), "")).lower()
+            mapped = VISDRONE_CLASS_MAP.get(raw_name)
+            if mapped is None:
+                continue
+            cval = float(conf_all[i])
+            req_conf = cfg.person_conf if mapped == "person" else cfg.vehicle_conf
+            if cval < req_conf:
+                continue
+            bx1, by1, bx2, by2 = [float(v) for v in xyxy_all[i]]
+            raw_boxes.append([bx1 + x1_off, by1 + y1_off, bx2 + x1_off, by2 + y1_off])
+            raw_confs.append(cval)
+            raw_cls.append(CANONICAL_CLASS_IDS[mapped])
+
+    return merge_duplicate_boxes(
+        raw_boxes, raw_confs, raw_cls, iou_threshold=cfg.nms_iou_threshold
+    )
 
 
 def _fmt_rel_seconds(seconds: float) -> str:
@@ -156,6 +291,154 @@ def _is_night_hhmm(hhmm: str, start_hour: int, end_hour: int) -> bool:
     return start_hour <= hh < end_hour
 
 
+def describe_tracked_objects_vlm(
+    full_frame: np.ndarray,
+    tracked_items: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Send full frame + crops of tracked people (first) and vehicles to the .env VLM.
+
+    Asks strictly what each person or vehicle is visibly doing and how people
+    relate to nearby vehicles, without guessing reasons or intent.
+    """
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
+    key = (
+        os.getenv("SENTINEL_VLM_API_KEY", "").strip()
+        or os.getenv("GEMINI_API_KEY", "").strip()
+        or os.getenv("OPENAI_API_KEY", "").strip()
+    )
+    model = os.getenv("SENTINEL_VLM_MODEL", "gemini-3.5-flash-lite").strip()
+    base_url = (
+        os.getenv(
+            "SENTINEL_VLM_BASE_URL",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+        )
+        .strip()
+        .rstrip("/")
+    )
+    if not tracked_items:
+        return {
+            "status": "skipped",
+            "model": model,
+            "people": [],
+            "vehicles": [],
+            "relations": [],
+            "error": None,
+        }
+    if not key:
+        return {
+            "status": "no_key",
+            "model": model,
+            "people": [],
+            "vehicles": [],
+            "relations": [],
+            "error": "SENTINEL_VLM_API_KEY is not set in .env.",
+        }
+
+    # Order PEOPLE first, then vehicles (capped at 8 crops to keep payload concise)
+    people_items = [it for it in tracked_items if it["object_class"] == "person"][:5]
+    vehicle_items = [it for it in tracked_items if it["object_class"] != "person"][:5]
+    ordered = people_items + vehicle_items
+
+    fh, fw = full_frame.shape[:2]
+    ok_full, full_buf = cv2.imencode(".jpg", full_frame)
+    if not ok_full:
+        return {
+            "status": "error",
+            "model": model,
+            "people": [],
+            "vehicles": [],
+            "relations": [],
+            "error": "Failed to encode full frame.",
+        }
+
+    content_parts: list[dict[str, Any]] = [
+        {
+            "type": "text",
+            "text": (
+                "You are analyzing an aerial drone security frame plus individual crops of tracked objects. "
+                "Report ONLY what each tracked person or vehicle is visibly doing, and how people relate "
+                "to nearby vehicles (e.g. standing next to car, walking toward van, or 'unclear'). "
+                "Do NOT guess reasons, motives, or intent. Answer 'unclear' if unsure. "
+                "Return ONLY JSON with keys: "
+                '"people": [{"track_id": str, "visible_action": str}], '
+                '"vehicles": [{"track_id": str, "object_class": str, "visible_action": str}], '
+                '"relations": [str]. '
+                "List people first."
+            ),
+        },
+        {
+            "type": "image_url",
+            "image_url": {
+                "url": f"data:image/jpeg;base64,{base64.b64encode(full_buf.tobytes()).decode('ascii')}"
+            },
+        },
+    ]
+
+    for item in ordered:
+        x1, y1, x2, y2 = item["bbox"]
+        pad = 12
+        cx1 = max(0, int(x1) - pad)
+        cy1 = max(0, int(y1) - pad)
+        cx2 = min(fw, int(x2) + pad)
+        cy2 = min(fh, int(y2) + pad)
+        crop = full_frame[cy1:cy2, cx1:cx2]
+        if crop.size == 0:
+            continue
+        ok_c, c_buf = cv2.imencode(".jpg", crop)
+        if not ok_c:
+            continue
+        content_parts.append(
+            {
+                "type": "text",
+                "text": f"Crop for {item['object_class']} Track #{item['track_id']}:",
+            }
+        )
+        content_parts.append(
+            {
+                "type": "image_url",
+                "image_url": {
+                    "url": f"data:image/jpeg;base64,{base64.b64encode(c_buf.tobytes()).decode('ascii')}"
+                },
+            }
+        )
+
+    try:
+        resp = requests.post(
+            f"{base_url}/chat/completions",
+            headers={
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": model,
+                "temperature": 0,
+                "response_format": {"type": "json_object"},
+                "messages": [{"role": "user", "content": content_parts}],
+            },
+            timeout=30,
+        )
+        resp.raise_for_status()
+        parsed = json.loads(resp.json()["choices"][0]["message"]["content"])
+        return {
+            "status": "ok",
+            "model": model,
+            "people": parsed.get("people", []),
+            "vehicles": parsed.get("vehicles", []),
+            "relations": parsed.get("relations", []),
+            "error": None,
+        }
+    except Exception as exc:
+        logger.warning("VLM crop analysis failed: %s", exc)
+        return {
+            "status": "error",
+            "model": model,
+            "people": [],
+            "vehicles": [],
+            "relations": [],
+            "error": str(exc),
+        }
+
+
 @dataclass
 class _TrackAccumulator:
     track_key: str
@@ -167,8 +450,6 @@ class _TrackAccumulator:
     frame_ids: list[str] = field(default_factory=list)
     seen_secs: list[float] = field(default_factory=list)
     max_conf: float = 0.0
-    entered_zone: bool = False
-    zone_seen_secs: list[float] = field(default_factory=list)
 
 
 def _transcode_h264_if_available(mp4_path: Path) -> None:
@@ -213,37 +494,19 @@ def analyze_uploaded_drone_video(
     *,
     location: str | None = None,
     start_time_hhmm: str | None = None,
-    user_polygon: list[list[float]] | list[tuple[float, float]] | None = None,
+    user_polygon: Any = None,  # kept optional for backward-compat signature; zone points = 0
     output_dir: Path | None = None,
     config: UploadScoringConfig | None = None,
     max_frames: int | None = None,
+    run_vlm: bool = True,
 ) -> dict[str, Any]:
-    """Run real VisDrone YOLO11m + ByteTrack analysis on an uploaded drone video.
-
-    Args:
-        video_path: Path to the uploaded video file.
-        run_id: Unique run identifier.
-        location: Optional user-entered location; defaults to ``"unknown"`` if blank.
-        start_time_hhmm: Optional ``HH:MM`` start time; ``"unknown"`` if blank.
-        user_polygon: Optional user-drawn restricted zone polygon in normalized [0, 1] coords.
-        output_dir: Directory where the annotated MP4 and first-frame preview are saved.
-        config: Optional ``UploadScoringConfig`` override.
-        max_frames: Optional cap on processed frames (None processes entire video at ~5 FPS).
-
-    Returns:
-        Dictionary containing strictly real counts, per-track log, per-track scores,
-        alerts with reasons, summary, and output media paths.
-
-    Raises:
-        ValueError: If video cannot be opened or start_time_hhmm is invalid.
-        FileNotFoundError: If the configured VisDrone weights file is missing.
-    """
+    """Run real VisDrone YOLO11m (tiled) + ByteTrack analysis on an uploaded drone video."""
     from ultralytics import YOLO
+    from ultralytics.trackers.byte_tracker import BYTETracker
 
     cfg = config or load_upload_scoring_config()
     clean_location = location.strip() if location and location.strip() else "unknown"
     clean_start_time = _validate_hhmm(start_time_hhmm)
-    has_user_zone = bool(user_polygon and len(user_polygon) >= 3)
 
     model_file = Path(cfg.model_path)
     if not model_file.is_absolute():
@@ -259,9 +522,9 @@ def analyze_uploaded_drone_video(
     out_root = output_dir or (PROJECT_ROOT / "data" / "videos" / "annotated" / run_id)
     out_root.mkdir(parents=True, exist_ok=True)
     annotated_video_path = out_root / f"{run_id}_annotated.mp4"
-    first_frame_path = out_root / f"{run_id}_first_frame.jpg"
 
     model = YOLO(str(model_file))
+    model_classes = dict(model.names)
 
     try:
         src_fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
@@ -274,6 +537,17 @@ def analyze_uploaded_drone_video(
 
         step = max(1, int(round(src_fps / max(0.5, cfg.target_fps))))
         effective_fps = src_fps / step
+        tracker_args = SimpleNamespace(
+            track_high_thresh=0.25,
+            track_low_thresh=0.10,
+            new_track_thresh=0.25,
+            track_buffer=max(10, int(round(effective_fps * 3))),
+            match_thresh=0.80,
+            fuse_score=True,
+            frame_rate=max(1, int(round(effective_fps))),
+        )
+        tracker = BYTETracker(tracker_args)
+
         writer = cv2.VideoWriter(
             str(annotated_video_path),
             cv2.VideoWriter_fourcc(*"mp4v"),
@@ -288,22 +562,14 @@ def analyze_uploaded_drone_video(
         total_detections = 0
         processed_frames = 0
         frame_idx = 0
-        untracked_seq = 0
-        duration_sec = 0.0
-        poly_px: np.ndarray | None = None
-        if has_user_zone and user_polygon is not None:
-            poly_px = np.array(
-                [[int(pt[0] * width), int(pt[1] * height)] for pt in user_polygon],
-                dtype=np.int32,
-            )
+        best_vlm_frame: np.ndarray | None = None
+        best_vlm_items: list[dict[str, Any]] = []
 
         try:
             while True:
                 ok, frame = cap.read()
                 if not ok:
                     break
-                if frame_idx == 0:
-                    cv2.imwrite(str(first_frame_path), frame)
 
                 if frame_idx % step == 0:
                     if max_frames is not None and processed_frames >= max_frames:
@@ -311,106 +577,66 @@ def analyze_uploaded_drone_video(
                     processed_frames += 1
                     frame_id = f"F{processed_frames:04d}"
                     rel_sec = frame_idx / src_fps
-                    duration_sec = max(duration_sec, rel_sec)
 
-                    results = model.track(
-                        frame,
-                        imgsz=cfg.imgsz,
-                        conf=cfg.conf,
-                        persist=True,
-                        tracker="bytetrack.yaml",
-                        verbose=False,
-                    )
+                    det_batch = detect_frame_tiled(model, frame, cfg, use_tiling=True)
+                    tracked_rows = tracker.update(det_batch, frame)
                     annotated = frame.copy()
-                    if poly_px is not None:
-                        overlay = annotated.copy()
-                        cv2.fillPoly(overlay, [poly_px], (0, 0, 220))
-                        cv2.addWeighted(overlay, 0.16, annotated, 0.84, 0, annotated)
-                        cv2.polylines(annotated, [poly_px], True, (0, 140, 255), 2)
+                    frame_items: list[dict[str, Any]] = []
+
+                    for row in tracked_rows:
+                        x1, y1, x2, y2, tid_f, score_f, cls_f = [float(v) for v in row[:7]]
+                        mapped = ID_TO_CANONICAL.get(int(cls_f))
+                        if mapped is None:
+                            continue
+                        tid_key = str(int(tid_f))
+                        conf_val = float(score_f)
+
+                        total_detections += 1
+                        class_detection_counts[mapped] += 1
+
+                        acc = tracks.get(tid_key)
+                        if acc is None:
+                            acc = _TrackAccumulator(
+                                track_key=tid_key,
+                                first_sec=rel_sec,
+                                last_sec=rel_sec,
+                                first_frame_id=frame_id,
+                                last_frame_id=frame_id,
+                            )
+                            tracks[tid_key] = acc
+                        acc.class_votes[mapped] += 1
+                        acc.last_sec = rel_sec
+                        acc.last_frame_id = frame_id
+                        if not acc.frame_ids or acc.frame_ids[-1] != frame_id:
+                            acc.frame_ids.append(frame_id)
+                        acc.seen_secs.append(rel_sec)
+                        acc.max_conf = max(acc.max_conf, conf_val)
+
+                        frame_items.append(
+                            {
+                                "track_id": tid_key,
+                                "object_class": mapped,
+                                "bbox": [x1, y1, x2, y2],
+                            }
+                        )
+
+                        color = (46, 204, 113) if mapped == "person" else (255, 191, 0)
+                        ix1, iy1, ix2, iy2 = int(x1), int(y1), int(x2), int(y2)
+                        cv2.rectangle(annotated, (ix1, iy1), (ix2, iy2), color, 2)
+                        lbl = f"{mapped} #{tid_key} {int(conf_val * 100)}%"
                         cv2.putText(
                             annotated,
-                            "USER RESTRICTED ZONE",
-                            (int(poly_px[0][0]) + 6, max(22, int(poly_px[0][1]) - 6)),
+                            lbl,
+                            (ix1, max(20, iy1 - 6)),
                             cv2.FONT_HERSHEY_SIMPLEX,
-                            0.6,
-                            (0, 165, 255),
+                            0.55,
+                            color,
                             2,
                         )
 
-                    boxes = results[0].boxes if results else None
-                    names = results[0].names if results else model.names
-                    if boxes is not None and len(boxes) > 0:
-                        xyxy_all = boxes.xyxy.cpu().numpy()
-                        conf_all = boxes.conf.cpu().numpy()
-                        cls_all = boxes.cls.cpu().numpy()
-                        id_all = (
-                            boxes.id.cpu().numpy() if boxes.id is not None else None
-                        )
-
-                        for idx in range(len(xyxy_all)):
-                            raw_cls_id = int(cls_all[idx])
-                            raw_name = str(names.get(raw_cls_id, "")).lower()
-                            mapped = VISDRONE_CLASS_MAP.get(raw_name)
-                            if mapped is None:
-                                continue
-
-                            conf_val = float(conf_all[idx])
-                            x1, y1, x2, y2 = [float(v) for v in xyxy_all[idx]]
-                            if id_all is not None:
-                                tid_key = str(int(id_all[idx]))
-                            else:
-                                untracked_seq += 1
-                                tid_key = f"untracked-{untracked_seq}"
-
-                            bc_x = ((x1 + x2) / 2.0) / width
-                            bc_y = y2 / height
-                            in_zone = (
-                                point_in_polygon(bc_x, bc_y, user_polygon)
-                                if has_user_zone
-                                else False
-                            )
-
-                            total_detections += 1
-                            class_detection_counts[mapped] += 1
-
-                            acc = tracks.get(tid_key)
-                            if acc is None:
-                                acc = _TrackAccumulator(
-                                    track_key=tid_key,
-                                    first_sec=rel_sec,
-                                    last_sec=rel_sec,
-                                    first_frame_id=frame_id,
-                                    last_frame_id=frame_id,
-                                )
-                                tracks[tid_key] = acc
-                            acc.class_votes[mapped] += 1
-                            acc.last_sec = rel_sec
-                            acc.last_frame_id = frame_id
-                            if not acc.frame_ids or acc.frame_ids[-1] != frame_id:
-                                acc.frame_ids.append(frame_id)
-                            acc.seen_secs.append(rel_sec)
-                            acc.max_conf = max(acc.max_conf, conf_val)
-                            if in_zone:
-                                acc.entered_zone = True
-                                acc.zone_seen_secs.append(rel_sec)
-
-                            color = (
-                                (0, 69, 255)
-                                if in_zone
-                                else ((46, 204, 113) if mapped == "person" else (255, 191, 0))
-                            )
-                            ix1, iy1, ix2, iy2 = int(x1), int(y1), int(x2), int(y2)
-                            cv2.rectangle(annotated, (ix1, iy1), (ix2, iy2), color, 2)
-                            lbl = f"{mapped} #{tid_key} {int(conf_val * 100)}%"
-                            cv2.putText(
-                                annotated,
-                                lbl,
-                                (ix1, max(20, iy1 - 6)),
-                                cv2.FONT_HERSHEY_SIMPLEX,
-                                0.55,
-                                color,
-                                2,
-                            )
+                    if len(frame_items) > len(best_vlm_items):
+                        best_vlm_items = frame_items
+                        best_vlm_frame = frame.copy()
 
                     cv2.putText(
                         annotated,
@@ -431,7 +657,19 @@ def analyze_uploaded_drone_video(
 
     _transcode_h264_if_available(annotated_video_path)
 
-    # Build per-track log (each track logged ONCE) + config-driven 0-100 security scores
+    vlm_analysis = (
+        describe_tracked_objects_vlm(best_vlm_frame, best_vlm_items)
+        if (run_vlm and best_vlm_frame is not None and best_vlm_items)
+        else {
+            "status": "skipped",
+            "model": os.getenv("SENTINEL_VLM_MODEL", "gemini-3.5-flash-lite"),
+            "people": [],
+            "vehicles": [],
+            "relations": [],
+            "error": None,
+        }
+    )
+
     track_logs: list[dict[str, Any]] = []
     alerts: list[dict[str, Any]] = []
     unique_class_counts: Counter[str] = Counter()
@@ -449,15 +687,13 @@ def analyze_uploaded_drone_video(
         unique_class_counts[obj_class] += 1
         dwell_sec = round(max(0.0, acc.last_sec - acc.first_sec), 2)
 
-        # Repeat visit: left and returned after >= repeat_gap_seconds
         repeat_visit = False
-        ts_list = acc.zone_seen_secs if (has_user_zone and acc.zone_seen_secs) else acc.seen_secs
-        for i in range(1, len(ts_list)):
-            if (ts_list[i] - ts_list[i - 1]) >= cfg.repeat_gap_seconds:
+        for i in range(1, len(acc.seen_secs)):
+            if (acc.seen_secs[i] - acc.seen_secs[i - 1]) >= cfg.repeat_gap_seconds:
                 repeat_visit = True
                 break
 
-        zone_pts = cfg.restricted_zone_points if (has_user_zone and acc.entered_zone) else 0
+        zone_pts = 0
         night_pts = cfg.night_points if night_active else 0
         long_stay_pts = cfg.long_stay_points if dwell_sec >= cfg.long_stay_min_seconds else 0
         repeat_pts = cfg.repeat_visit_points if repeat_visit else 0
@@ -485,8 +721,6 @@ def analyze_uploaded_drone_video(
         )
 
         reasons: list[str] = []
-        if zone_pts:
-            reasons.append(f"Entered user-drawn restricted zone (+{zone_pts})")
         if night_pts:
             reasons.append(f"Nighttime window ({clean_start_time}, +{night_pts})")
         if long_stay_pts:
@@ -500,7 +734,6 @@ def analyze_uploaded_drone_video(
             "track_id": tid_key,
             "object_class": obj_class,
             "location": clean_location,
-            "entered_restricted_zone": acc.entered_zone,
             "first_seen_time": first_seen_str,
             "last_seen_time": last_seen_str,
             "first_seen_seconds": round(acc.first_sec, 2),
@@ -555,12 +788,10 @@ def analyze_uploaded_drone_video(
     return {
         "run_id": run_id,
         "video_name": src.name,
-        "model": f"{cfg.model_repo} (best.pt, imgsz={cfg.imgsz}, conf={cfg.conf}, ByteTrack)",
+        "model": f"{cfg.model_repo} (best.pt, imgsz={cfg.imgsz}, person_conf={cfg.person_conf}, vehicle_conf={cfg.vehicle_conf}, 2x2 tiled + ByteTrack)",
+        "model_classes": model_classes,
         "location": clean_location,
         "start_time": clean_start_time or "unknown",
-        "has_user_zone": has_user_zone,
-        "user_polygon": user_polygon or [],
-        "zone_warning": ZONE_MOVEMENT_WARNING,
         "counts": {
             "frames_processed": processed_frames,
             "total_detections": total_detections,
@@ -571,13 +802,12 @@ def analyze_uploaded_drone_video(
         },
         "tracks": track_logs,
         "alerts": alerts,
+        "vlm_analysis": vlm_analysis,
         "summary": summary,
         "annotated_video_path": str(annotated_video_path),
-        "first_frame_path": str(first_frame_path) if first_frame_path.is_file() else None,
         "annotated_video_url": f"/api/upload-runs/{run_id}/annotated-video",
-        "first_frame_url": f"/api/upload-runs/{run_id}/first-frame",
         "scoring_config": {
-            "restricted_zone_points": cfg.restricted_zone_points,
+            "restricted_zone_points": 0,
             "night_points": cfg.night_points,
             "long_stay_points": cfg.long_stay_points,
             "repeat_visit_points": cfg.repeat_visit_points,
