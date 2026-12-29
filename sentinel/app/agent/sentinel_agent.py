@@ -14,9 +14,46 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from sentinel.app.config import PROJECT_ROOT
 from sentinel.app.dashboard.services.query_service import DashboardQueryService
 
 logger = logging.getLogger("sentinel.agent")
+
+TIME_RANGE_RE = re.compile(
+    r"(?:between|from)\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\s+"
+    r"(?:and|to|-)\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?",
+    re.IGNORECASE,
+)
+
+
+def _to_24h_hhmm(hour_str: str, min_str: str | None, meridiem: str | None) -> str:
+    h = int(hour_str)
+    m = int(min_str or 0)
+    if meridiem:
+        mer = meridiem.lower().replace(".", "")
+        if mer == "pm" and h < 12:
+            h += 12
+        elif mer == "am" and h == 12:
+            h = 0
+    h = max(0, min(23, h))
+    m = max(0, min(59, m))
+    return f"{h:02d}:{m:02d}"
+
+
+def _parse_time_range(question: str) -> tuple[str, str] | None:
+    match = TIME_RANGE_RE.search(question)
+    if not match:
+        return None
+    start_hm = _to_24h_hhmm(match.group(1), match.group(2), match.group(3))
+    end_hm = _to_24h_hhmm(match.group(4), match.group(5), match.group(6))
+    return start_hm, end_hm
+
+
+def _extract_hhmm_from_iso(ts: str) -> str:
+    # ISO format: YYYY-MM-DDTHH:MM:SS...
+    if "T" in ts and len(ts.split("T", 1)[1]) >= 5:
+        return ts.split("T", 1)[1][:5]
+    return ""
 
 
 class AgentAnswer(BaseModel):
@@ -106,6 +143,82 @@ class SentinelAnalystAgent:
                 ),
                 cited_frame_ids=[f["frame_id"]],
                 cited_event_ids=[f["event_id"]] if f.get("event_id") else [],
+            )
+
+        # Time-range query (e.g., "show me all trucks between 12:00 and 12:30" or "summary from 12:00 to 1:00 p.m.")
+        time_range = _parse_time_range(q)
+        if time_range is not None:
+            start_hm, end_hm = time_range
+            all_frames = self.service.list_frames()
+            in_window = [
+                f for f in all_frames
+                if start_hm <= _extract_hhmm_from_iso(str(f.get("timestamp", ""))) <= end_hm
+            ]
+            # Optional object filter inside the time window
+            obj_kw = next(
+                (w for w in ("truck", "car", "bicycle", "bus", "motorcycle", "person", "vehicle") if w in ql),
+                None,
+            )
+            if obj_kw:
+                in_window = [
+                    f for f in in_window
+                    if obj_kw in (f.get("description") or "").lower()
+                    or obj_kw == (f.get("object_category") or "").lower()
+                    or (obj_kw == "truck" and (f.get("object_category") or "").lower() == "vehicle" and "truck" in (f.get("description") or "").lower())
+                ]
+            if not in_window:
+                return AgentAnswer(
+                    question=q,
+                    answer=(
+                        f"The stored index does not show any "
+                        f"{obj_kw + ' ' if obj_kw else ''}frames between {start_hm} and {end_hm} UTC."
+                    ),
+                    data_available=False,
+                )
+            fids = [f["frame_id"] for f in in_window]
+            ev_ids = list(dict.fromkeys(f["event_id"] for f in in_window if f.get("event_id")))
+            return AgentAnswer(
+                question=q,
+                answer=(
+                    f"Between {start_hm} and {end_hm} UTC, found {len(in_window)} indexed "
+                    f"{obj_kw + ' ' if obj_kw else ''}frame(s): {', '.join(fids[:8])}."
+                ),
+                cited_frame_ids=fids[:12],
+                cited_event_ids=ev_ids[:8],
+            )
+
+        # Follow-up colour / visual attribute question
+        if "colour" in ql or "color" in ql:
+            target_kw = next(
+                (w for w in ("truck", "car", "sedan", "van", "vehicle", "person") if w in ql),
+                "",
+            )
+            all_frames = self.service.list_frames(text_search=target_kw or None)
+            colour_tokens = ("blue", "red", "white", "black", "dark", "silver", "green", "yellow", "light-colored")
+            matched = []
+            for f in all_frames:
+                desc_l = (f.get("description") or "").lower()
+                found_c = [c for c in colour_tokens if c in desc_l]
+                if found_c:
+                    matched.append((f["frame_id"], found_c[0], f["description"]))
+            if matched:
+                fids = [m[0] for m in matched]
+                colours = sorted({m[1] for m in matched})
+                return AgentAnswer(
+                    question=q,
+                    answer=(
+                        f"Stored frame descriptions mention colour(s) {', '.join(colours)} "
+                        f"(e.g., {matched[0][0]}: '{matched[0][2]}')."
+                    ),
+                    cited_frame_ids=fids[:10],
+                )
+            return AgentAnswer(
+                question=q,
+                answer=(
+                    "The stored observations do not specify a colour for that object "
+                    "(requires descriptive text or VLM attribute output with SENTINEL_VLM_API_KEY)."
+                ),
+                data_available=False,
             )
 
         # Person detections / sightings

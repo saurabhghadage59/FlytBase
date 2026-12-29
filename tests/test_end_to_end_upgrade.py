@@ -111,6 +111,39 @@ def test_agent_reports_missing_data_honestly(temp_db: DatabaseManager) -> None:
     assert "could not answer" in ans.answer.lower() or "does not" in ans.answer.lower()
 
 
+def test_agent_time_range_and_colour_queries(temp_db: DatabaseManager) -> None:
+    f1, t1 = build_text_frame_record(
+        "FRM-T1215",
+        datetime(2026, 12, 15, 12, 15, tzinfo=timezone.utc),
+        "Blue Ford F150 truck spotted at garage",
+        ZoneId.WAREHOUSE,
+        object_category="vehicle",
+        activity="loading_unloading",
+    )
+    f2, t2 = build_text_frame_record(
+        "FRM-T1400",
+        datetime(2026, 12, 15, 14, 0, tzinfo=timezone.utc),
+        "White truck departing warehouse",
+        ZoneId.WAREHOUSE,
+        object_category="vehicle",
+        activity="departing_dock",
+    )
+    IngestionPipeline(temp_db).ingest_records([f1, f2], [t1, t2])
+    EventMemoryService(temp_db).process_uncorrelated()
+    ScoringAndAlertService(temp_db).run()
+
+    agent = SentinelAnalystAgent(temp_db.db_path)
+    win = agent.ask("Show me all trucks between 12:00 and 12:30")
+    assert win.cited_frame_ids == ["FRM-T1215"]
+
+    pm_summary = agent.ask("Give summary from 12:00 to 1:00 p.m.")
+    assert pm_summary.cited_frame_ids == ["FRM-T1215"]
+
+    colour_ans = agent.ask("Which colour truck was spotted?")
+    assert "blue" in colour_ans.answer.lower()
+    assert "FRM-T1215" in colour_ans.cited_frame_ids
+
+
 def test_v2_three_page_dashboard_renders_cleanly() -> None:
     from streamlit.testing.v1 import AppTest
 

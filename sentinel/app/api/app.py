@@ -722,17 +722,26 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
         dataset: str = Query("real"),
         run_id: str | None = Query(None),
         zone: str | None = Query(None),
+        object_category: str | None = Query(None),
+        start_after: str | None = Query(None),
+        end_before: str | None = Query(None),
         q: str | None = Query(None),
         only_detections: bool = Query(False),
     ) -> list[dict[str, Any]]:
         svc = DashboardQueryService(resolve_db(dataset))
-        if dataset == "real" and not q and not zone:
+        if dataset == "real" and not q and not zone and not object_category and not start_after and not end_before:
             vf = svc.list_video_frames_with_detections(
                 run_id=run_id, only_with_detections=only_detections
             )
             if vf:
                 return vf
-        return svc.list_frames(zones=[zone] if zone else None, text_search=q)
+        return svc.list_frames(
+            zones=[zone] if zone else None,
+            categories=[object_category] if object_category else None,
+            start_after=start_after,
+            end_before=end_before,
+            text_search=q,
+        )
 
     @app.get("/api/observations")
     def list_observations(
