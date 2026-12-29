@@ -61,16 +61,24 @@ def test_real_upload_end_to_end_observations_and_websocket(tmp_path: Path) -> No
         db = DatabaseManager(test_db)
         assert db.count_rows("video_frames") == 6
         assert db.count_rows("frames") == 6
-        assert db.count_rows("observations") == 6
+        assert db.count_rows("observations") >= 6
         assert db.count_rows("telemetry") == 6
+        obs_api = client.get(f"/api/observations?dataset=real&run_id={run_id}")
+        assert obs_api.status_code == 200
+        assert len(obs_api.json()) >= 6
         assert db.count_rows("events") >= 1
         assert db.count_rows("event_scores") >= 1
 
         obs_resp = client.get(f"/api/observations?dataset=real&run_id={run_id}")
         assert obs_resp.status_code == 200
         obs_list = obs_resp.json()
-        assert len(obs_list) == 6
+        assert len(obs_list) >= 6
         assert all(o["zone"] == "parking" for o in obs_list)
+        assert any(o.get("track_id") is not None for o in obs_list)
+
+        det_resp = client.get("/api/detections?dataset=real")
+        assert det_resp.status_code == 200
+        assert any(d.get("track_id") is not None for d in det_resp.json())
 
         frames_resp = client.get(f"/api/frames?dataset=real&run_id={run_id}")
         assert frames_resp.status_code == 200

@@ -168,6 +168,15 @@ class EventMemoryService:
                         event.metadata["last_latitude"] = ctx.latitude
                         event.metadata["last_longitude"] = ctx.longitude
 
+                    obs_tid = ctx.metadata.get("track_id")
+                    if obs_tid is not None:
+                        tids = set(int(t) for t in event.metadata.get("track_ids", []) if t is not None)
+                        tids.add(int(obs_tid))
+                        event.metadata["track_ids"] = sorted(tids)
+                    event.metadata["dwell_time_seconds"] = round(
+                        max(0.0, (new_last - new_first).total_seconds()), 2
+                    )
+
                     event.correlation_rationale = decision.rationale
                     event.updated_at = now_utc
 
@@ -234,7 +243,16 @@ class EventMemoryService:
                         "explicit_attributes": obs_attrs,
                         "identity_claim": "none",
                         "origin_decision": decision.decision,
+                        "dwell_time_seconds": 0.0,
+                        "visit_status": (
+                            "uncertain"
+                            if decision.decision == "uncertain_split"
+                            else "confirmed_visit"
+                        ),
+                        "uncertain_track_continuity": decision.decision == "uncertain_split",
                     }
+                    if ctx.metadata.get("track_id") is not None:
+                        meta["track_ids"] = [int(ctx.metadata["track_id"])]
                     if ctx.drone_id:
                         meta["last_drone_id"] = ctx.drone_id
                     if ctx.camera_id:

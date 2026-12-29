@@ -336,6 +336,7 @@ class DashboardQueryService:
                     e.source_frame_ids_json,
                     e.telemetry_ids_json,
                     e.correlation_rationale,
+                    e.metadata_json,
                     {score_cols}
                     (SELECT COUNT(*) FROM alerts a WHERE a.event_id = e.event_id) AS alert_count
                 FROM events e
@@ -354,6 +355,21 @@ class DashboardQueryService:
                 item["telemetry_ids"] = _safe_json_loads(
                     item.pop("telemetry_ids_json", "[]"), []
                 )
+                ev_meta = _safe_json_loads(item.pop("metadata_json", "{}"), {})
+                item["track_ids"] = ev_meta.get("track_ids", [])
+                item["visit_status"] = ev_meta.get("visit_status", "confirmed_visit")
+                item["uncertain_track_continuity"] = bool(
+                    ev_meta.get("uncertain_track_continuity", False)
+                )
+                dwell = ev_meta.get("dwell_time_seconds")
+                if dwell is None and item.get("first_seen") and item.get("last_seen"):
+                    try:
+                        t1 = datetime.fromisoformat(str(item["first_seen"]))
+                        t2 = datetime.fromisoformat(str(item["last_seen"]))
+                        dwell = round(max(0.0, (t2 - t1).total_seconds()), 2)
+                    except Exception:
+                        dwell = 0.0
+                item["dwell_time_seconds"] = dwell if dwell is not None else 0.0
                 out.append(item)
             return out
         finally:
@@ -815,14 +831,28 @@ class DashboardQueryService:
                 params,
             ).fetchall()
             out: list[dict[str, Any]] = []
+            seen_frames: set[str] = set()
+            has_track_col = any(
+                str(c["name"]) == "track_id"
+                for c in conn.execute("PRAGMA table_info(detections);").fetchall()
+            )
+            det_cols = (
+                "detection_id, class_name, confidence, x_min, y_min, x_max, y_max, track_id"
+                if has_track_col
+                else "detection_id, class_name, confidence, x_min, y_min, x_max, y_max"
+            )
             for r in rows:
                 item = dict(r)
+                fid = item["frame_id"]
+                if fid in seen_frames:
+                    continue
+                seen_frames.add(fid)
                 dets = [
                     dict(d)
                     for d in conn.execute(
-                        "SELECT detection_id, class_name, confidence, x_min, y_min, x_max, y_max "
+                        f"SELECT {det_cols} "
                         "FROM detections WHERE frame_id = ? ORDER BY confidence DESC;",
-                        (item["frame_id"],),
+                        (fid,),
                     ).fetchall()
                 ]
                 item["detections"] = dets

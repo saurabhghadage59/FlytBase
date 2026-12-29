@@ -83,3 +83,7 @@ Authoritative zones, sensitivities, operating/restricted hours, and `LOG`/`VERIF
 2. Visit `https://share.streamlit.io` → **New app**.
 3. Set **Main file path** to `sentinel/app/dashboard/v2_app.py` (or `sentinel/app/dashboard/main.py` for the 6-page SOC).
 4. Streamlit Cloud installs `requirements.txt`, `packages.txt` (`libgl1`, `libglib2.0-0`), and `.streamlit/config.toml` automatically.
+
+## Acknowledgements & Third-Party Licences
+
+- **Ultralytics YOLO (`ultralytics==8.4.264`)**: Object detection (`yolo11n.pt`) and ByteTrack multi-object tracking (`bytetrack.yaml`) are powered by Ultralytics, licensed under the **AGPL-3.0** licence.

@@ -129,7 +129,17 @@ class TemporalCorrelationEngine:
                 },
             )
 
+        obs_track_raw = observation.metadata.get("track_id")
+        obs_track_id: int | None = (
+            int(obs_track_raw) if obs_track_raw is not None else None
+        )
+        is_tracked_stream = (
+            observation.metadata.get("tracking_claim") == "bytetrack"
+            or obs_track_id is not None
+        )
+
         best_candidate: tuple[float, Event, dict[str, Any], str] | None = None
+        uncertain_track_candidate: tuple[str, dict[str, Any], str] | None = None
         closest_rejected: tuple[str, dict[str, Any], str] | None = None
 
         for event in active_events:
@@ -244,6 +254,48 @@ class TemporalCorrelationEngine:
                     )
                     continue
 
+            # Track ID continuity check (ByteTrack)
+            event_track_ids: list[int] = [
+                int(t) for t in event.metadata.get("track_ids", []) if t is not None
+            ]
+            track_id_match = obs_track_id is not None and obs_track_id in event_track_ids
+            if not track_id_match and event_track_ids:
+                if obs_track_id is None:
+                    uncertain_track_candidate = uncertain_track_candidate or (
+                        event.event_id,
+                        {
+                            "category_match": True,
+                            "zone_match": zone_match,
+                            "track_id_lost": True,
+                            "event_track_ids": event_track_ids,
+                            "time_gap_s": round(time_gap_s, 1),
+                        },
+                        (
+                            f"Track ID lost in {observation.zone.value} for "
+                            f"{observation.object_category.value} (active tracks={event_track_ids}); "
+                            "treating as uncertain rather than a confirmed new visit."
+                        ),
+                    )
+                    continue
+                if obs_track_id is not None:
+                    uncertain_track_candidate = uncertain_track_candidate or (
+                        event.event_id,
+                        {
+                            "category_match": True,
+                            "zone_match": zone_match,
+                            "track_id_changed": True,
+                            "obs_track_id": obs_track_id,
+                            "event_track_ids": event_track_ids,
+                            "time_gap_s": round(time_gap_s, 1),
+                        },
+                        (
+                            f"Track ID changed ({event_track_ids} -> {obs_track_id}) in "
+                            f"{observation.zone.value} for {observation.object_category.value}; "
+                            "treating as uncertain rather than a confirmed new visit."
+                        ),
+                    )
+                    continue
+
             # Same sensor/drone continuity check
             same_drone = (
                 observation.drone_id is not None
@@ -257,9 +309,11 @@ class TemporalCorrelationEngine:
 
             # Corroborating evidence rule: same category + same zone + within window
             # alone is NOT sufficient unless corroborated by explicit matching
-            # attributes OR tight same-sensor/drone continuity.
-            has_corroboration = bool(matched_attrs) or (
-                tight_window and (same_drone or same_camera)
+            # attributes, matching ByteTrack track_id, OR tight same-sensor continuity.
+            has_corroboration = (
+                bool(matched_attrs)
+                or track_id_match
+                or (tight_window and (same_drone or same_camera))
             )
             if self.policy.require_corroborating_cue and not has_corroboration:
                 closest_rejected = (
@@ -283,6 +337,8 @@ class TemporalCorrelationEngine:
             strength = 0.45
             if matched_attrs:
                 strength += 0.30
+            if track_id_match:
+                strength += 0.35
             if tight_window:
                 strength += 0.15
             if same_drone and same_camera:
@@ -295,6 +351,8 @@ class TemporalCorrelationEngine:
                 "activity_compatible": True,
                 "time_gap_s": round(time_gap_s, 1),
                 "matched_attributes": matched_attrs,
+                "track_id": obs_track_id,
+                "track_id_match": track_id_match,
                 "same_drone": same_drone,
                 "same_camera": same_camera,
                 "telemetry_distance_m": round(tel_distance_m, 1)
@@ -323,6 +381,17 @@ class TemporalCorrelationEngine:
                 match_strength=strength,
                 rationale=rationale,
                 factors=factors,
+            )
+
+        if uncertain_track_candidate is not None:
+            cand_id, unc_factors, unc_reason = uncertain_track_candidate
+            return CorrelationDecision(
+                decision="uncertain_split",
+                target_event_id=None,
+                candidate_event_id=cand_id,
+                match_strength=None,
+                rationale=unc_reason,
+                factors=unc_factors,
             )
 
         if closest_rejected is not None:

@@ -593,7 +593,7 @@ export default function App() {
                       <tr>
                         <th className="p-1">Frame</th>
                         <th className="p-1">Zone</th>
-                        <th className="p-1">Category</th>
+                        <th className="p-1">Object / Track</th>
                         <th className="p-1">Activity</th>
                         <th className="p-1">SPS/ECS</th>
                       </tr>
@@ -607,7 +607,10 @@ export default function App() {
                         >
                           <td className="p-1 font-mono text-sky-400">{o.frame_id}</td>
                           <td className="p-1">{o.zone}</td>
-                          <td className="p-1">{o.object_category || "clear"}</td>
+                          <td className="p-1 font-mono">
+                            {o.class_name || o.object_category || "clear"}
+                            {o.track_id != null ? ` #${o.track_id}` : ""}
+                          </td>
                           <td className="p-1">{o.activity}</td>
                           <td className="p-1 font-mono">{o.sps != null ? `${(o.sps / 100).toFixed(2)} / ${((o.ecs || 0) / 100).toFixed(2)}` : "—"}</td>
                         </tr>

@@ -276,8 +276,8 @@ class VideoProcessingService:
                                 detection_id, frame_id, processing_run_id,
                                 class_id, class_name, confidence,
                                 x_min, y_min, x_max, y_max,
-                                image_width, image_height
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                image_width, image_height, track_id
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                             """,
                             (
                                 d.detection_id,
@@ -292,6 +292,7 @@ class VideoProcessingService:
                                 d.y_max,
                                 d.image_width,
                                 d.image_height,
+                                d.track_id,
                             ),
                         )
                         total_dets += 1
@@ -304,7 +305,7 @@ class VideoProcessingService:
                             other_count += 1
 
                     if persist_to_core_tables:
-                        frame_obj, obs_obj = self.adapter.to_frame_and_observation(
+                        frame_obj, obs_list = self.adapter.to_frame_and_observations(
                             ef,
                             det_res.detections,
                             annotated_image_path=ann_path,
@@ -314,7 +315,8 @@ class VideoProcessingService:
                             processing_run_id=processing_id,
                         )
                         FrameRepository.insert_if_absent(conn, frame_obj)
-                        ObservationRepository.insert_if_absent(conn, obs_obj)
+                        for obs_obj in obs_list:
+                            ObservationRepository.insert_if_absent(conn, obs_obj)
 
                     total_processed += 1
                 except Exception as exc:

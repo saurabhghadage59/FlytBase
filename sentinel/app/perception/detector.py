@@ -43,7 +43,7 @@ class DetectorConfig(BaseModel):
     confidence_threshold: float = Field(default=0.25, ge=0.01, le=0.99)
     img_size: int = Field(default=640, ge=160, le=1920)
     device: str = "auto"  # "auto" | "cpu" | "cuda" | "0"
-    enable_tracking: bool = False
+    enable_tracking: bool = True
     supported_classes: dict[int, str] = Field(
         default_factory=lambda: dict(SUPPORTED_COCO_CLASSES)
     )
@@ -151,6 +151,7 @@ class YoloObjectDetector:
                     imgsz=self.config.img_size,
                     device=self._device,
                     classes=list(active_classes.keys()),
+                    tracker="bytetrack.yaml",
                     persist=True,
                     verbose=False,
                 )

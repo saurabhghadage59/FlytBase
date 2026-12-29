@@ -85,9 +85,11 @@ class PerceptionAdapter:
                 "class_name": d.class_name,
                 "confidence": d.confidence,
                 "bbox": [d.x_min, d.y_min, d.x_max, d.y_max],
+                "track_id": d.track_id,
             }
             for d in validated
         ]
+        has_tracks = any(d.track_id is not None for d in validated)
 
         shared_meta = {
             "video_id": extracted_frame.video_id,
@@ -102,7 +104,7 @@ class PerceptionAdapter:
             "detections": detection_payload,
             "model_name": model_name,
             "identity_claim": "none",
-            "tracking_claim": "none",
+            "tracking_claim": "bytetrack" if has_tracks else "none",
         }
 
         frame = Frame(
@@ -140,3 +142,56 @@ class PerceptionAdapter:
             metadata=shared_meta,
         )
         return frame, observation
+
+    def to_frame_and_observations(
+        self,
+        extracted_frame: ExtractedFrame,
+        detections: list[Detection],
+        *,
+        annotated_image_path: str | None = None,
+        zone: ZoneId = ZoneId.PERIMETER,
+        video_base_time_utc: datetime | None = None,
+        telemetry_id: str | None = None,
+        model_name: str = "",
+        processing_run_id: str = "",
+    ) -> tuple[Frame, list[Observation]]:
+        """Produce a validated ``Frame`` and one ``Observation`` per detection (or scene_clear)."""
+        frame, base_obs = self.to_frame_and_observation(
+            extracted_frame,
+            detections,
+            annotated_image_path=annotated_image_path,
+            zone=zone,
+            video_base_time_utc=video_base_time_utc,
+            telemetry_id=telemetry_id,
+            model_name=model_name,
+            processing_run_id=processing_run_id,
+        )
+        validated = [Detection.model_validate(d) for d in detections]
+        if not validated:
+            return frame, [base_obs]
+
+        observations: list[Observation] = []
+        for det in validated:
+            cat = _map_primary_category([det])
+            obs_meta = dict(base_obs.metadata)
+            obs_meta["detection_id"] = det.detection_id
+            obs_meta["class_name"] = det.class_name
+            obs_meta["track_id"] = det.track_id
+            obs_meta["bbox"] = [det.x_min, det.y_min, det.x_max, det.y_max]
+            obs_meta["tracking_claim"] = "bytetrack" if det.track_id is not None else "none"
+            observations.append(
+                Observation(
+                    observation_id=f"OBS-{det.detection_id}",
+                    frame_id=frame.frame_id,
+                    timestamp=frame.timestamp,
+                    zone=zone,
+                    object_category=cat,
+                    activity="visual_detection",
+                    detector_confidence=det.confidence,
+                    telemetry_status=base_obs.telemetry_status,
+                    quality=base_obs.quality,
+                    source_ref=frame.source_ref,
+                    metadata=obs_meta,
+                )
+            )
+        return frame, observations

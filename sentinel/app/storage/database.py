@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS frames (
 
 CREATE TABLE IF NOT EXISTS observations (
     observation_id TEXT PRIMARY KEY,
-    frame_id TEXT NOT NULL UNIQUE,
+    frame_id TEXT NOT NULL,
     timestamp TEXT NOT NULL,
     zone TEXT NOT NULL,
     object_category TEXT,
@@ -248,6 +248,7 @@ CREATE TABLE IF NOT EXISTS detections (
     y_max REAL NOT NULL,
     image_width INTEGER NOT NULL,
     image_height INTEGER NOT NULL,
+    track_id INTEGER,
     FOREIGN KEY (frame_id) REFERENCES video_frames (frame_id) ON DELETE CASCADE,
     FOREIGN KEY (processing_run_id) REFERENCES processing_runs (processing_id) ON DELETE CASCADE
 );
@@ -338,6 +339,7 @@ CREATE INDEX IF NOT EXISTS idx_video_frames_run_id ON video_frames (processing_r
 CREATE INDEX IF NOT EXISTS idx_detections_frame_id ON detections (frame_id);
 CREATE INDEX IF NOT EXISTS idx_detections_run_id ON detections (processing_run_id);
 CREATE INDEX IF NOT EXISTS idx_detections_class_name ON detections (class_name);
+CREATE INDEX IF NOT EXISTS idx_detections_track_id ON detections (track_id);
 """
 
 # Backward-compatible Stage 2 column additions for existing Stage 1 databases.
@@ -430,6 +432,43 @@ class DatabaseManager:
                     f"ALTER TABLE events ADD COLUMN {col_name} {col_def};"
                 )
                 logger.info("Migrated events table: added column %s", col_name)
+
+        det_cols = {
+            str(row["name"])
+            for row in conn.execute("PRAGMA table_info(detections);").fetchall()
+        }
+        if det_cols and "track_id" not in det_cols:
+            conn.execute("ALTER TABLE detections ADD COLUMN track_id INTEGER;")
+            logger.info("Migrated detections table: added column track_id")
+
+        obs_sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'observations';"
+        ).fetchone()
+        if obs_sql_row and "frame_id TEXT NOT NULL UNIQUE" in str(obs_sql_row["sql"]):
+            conn.execute("PRAGMA foreign_keys = OFF;")
+            conn.execute(
+                """
+                CREATE TABLE observations_new (
+                    observation_id TEXT PRIMARY KEY,
+                    frame_id TEXT NOT NULL,
+                    timestamp TEXT NOT NULL,
+                    zone TEXT NOT NULL,
+                    object_category TEXT,
+                    activity TEXT NOT NULL,
+                    detector_confidence REAL CHECK (detector_confidence IS NULL OR (detector_confidence >= 0.0 AND detector_confidence <= 1.0)),
+                    telemetry_status TEXT NOT NULL,
+                    quality TEXT NOT NULL,
+                    source_ref TEXT,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    FOREIGN KEY (frame_id) REFERENCES frames (frame_id) ON DELETE CASCADE
+                );
+                """
+            )
+            conn.execute("INSERT INTO observations_new SELECT * FROM observations;")
+            conn.execute("DROP TABLE observations;")
+            conn.execute("ALTER TABLE observations_new RENAME TO observations;")
+            conn.execute("PRAGMA foreign_keys = ON;")
+            logger.info("Migrated observations table: dropped UNIQUE constraint on frame_id")
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:

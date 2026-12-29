@@ -122,6 +122,9 @@ export interface ObservationRow {
   sps?: number | null;
   ecs?: number | null;
   severity_band?: string | null;
+  track_id?: number | null;
+  class_name?: string | null;
+  detection_id?: string | null;
 }
 
 export interface LiveStreamMessage {

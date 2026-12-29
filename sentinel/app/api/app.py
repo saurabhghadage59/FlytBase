@@ -333,7 +333,7 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                         "y": sim_tel.y,
                     },
                 )
-                frame_obj, obs_obj = adapter.to_frame_and_observation(
+                frame_obj, obs_list = adapter.to_frame_and_observations(
                     ef,
                     det_res.detections,
                     annotated_image_path=ann_path,
@@ -376,8 +376,8 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                                 detection_id, frame_id, processing_run_id,
                                 class_id, class_name, confidence,
                                 x_min, y_min, x_max, y_max,
-                                image_width, image_height
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                image_width, image_height, track_id
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                             """,
                             (
                                 d.detection_id,
@@ -392,6 +392,7 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                                 d.y_max,
                                 d.image_width,
                                 d.image_height,
+                                d.track_id,
                             ),
                         )
                         total_dets += 1
@@ -402,7 +403,8 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                         else:
                             other_cnt += 1
                     FrameRepository.insert_if_absent(conn, frame_obj)
-                    ObservationRepository.insert_if_absent(conn, obs_obj)
+                    for obs_obj in obs_list:
+                        ObservationRepository.insert_if_absent(conn, obs_obj)
 
                 # Incremental Stage 2 & Stage 3 after each frame
                 event_memory.process_uncorrelated()
@@ -778,7 +780,18 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                     LIMIT 200;
                     """
                 ).fetchall()
-            return [dict(r) for r in rows]
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                item = dict(r)
+                try:
+                    meta = json.loads(item.get("metadata_json") or "{}")
+                except Exception:
+                    meta = {}
+                item["track_id"] = meta.get("track_id")
+                item["class_name"] = meta.get("class_name")
+                item["detection_id"] = meta.get("detection_id")
+                out.append(item)
+            return out
         finally:
             conn.close()
 
@@ -939,7 +952,18 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
             rows = conn.execute(
                 "SELECT * FROM event_scores ORDER BY sps DESC, ecs DESC;"
             ).fetchall()
-            return [dict(r) for r in rows]
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                item = dict(r)
+                try:
+                    meta = json.loads(item.get("metadata_json") or "{}")
+                except Exception:
+                    meta = {}
+                item["track_id"] = meta.get("track_id")
+                item["class_name"] = meta.get("class_name")
+                item["detection_id"] = meta.get("detection_id")
+                out.append(item)
+            return out
         finally:
             conn.close()
 

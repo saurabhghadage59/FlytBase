@@ -283,7 +283,7 @@ def test_processing_service_end_to_end_idempotency_and_init_failure(
     assert temp_db.count_rows("video_frames") == res1.total_processed_frames
     assert temp_db.count_rows("detections") == res1.total_detection_instances
     assert temp_db.count_rows("frames") == res1.total_processed_frames
-    assert temp_db.count_rows("observations") == res1.total_processed_frames
+    assert temp_db.count_rows("observations") == res1.total_detection_instances
 
     # Repeated run with same video & config does not duplicate rows
     assert res2.status == "completed"
