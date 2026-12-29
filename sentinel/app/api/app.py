@@ -86,7 +86,7 @@ class StartRunRequest(BaseModel):
     zone: str = "parking"
     sampling_interval_seconds: float = Field(default=1.0, ge=0.25, le=30.0)
     max_frames: int = Field(default=30, ge=1, le=200)
-    confidence_threshold: float = Field(default=0.25, ge=0.05, le=0.95)
+    confidence_threshold: float = Field(default=0.35, ge=0.05, le=0.95)
     enable_tracking: bool = True
     live_replay_delay_seconds: float = Field(default=0.0, ge=0.0, le=2.0)
     simulated_telemetry: dict[str, Any] | None = None
@@ -1124,7 +1124,7 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
         websocket: WebSocket,
         zone: str = Query("main_gate"),
         simulated_time: str | None = Query(None),
-        confidence_threshold: float = Query(0.25),
+        confidence_threshold: float = Query(0.35),
     ) -> None:
         await websocket.accept()
         import cv2
@@ -1158,6 +1158,7 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
             DetectorConfig(
                 model_weights="yolo11n.pt",
                 confidence_threshold=max(0.05, min(0.95, float(confidence_threshold))),
+                img_size=640,
                 enable_tracking=True,
                 detect_all_coco=True,
             )

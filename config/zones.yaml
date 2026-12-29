@@ -99,3 +99,7 @@ activities:
   wandering_min_direction_changes: 2
   wandering_min_step_px: 4.0
   repeat_absence_gap_seconds: 5.0
+
+perception:
+  confidence_threshold: 0.35
+  img_size: 640

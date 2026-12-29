@@ -40,7 +40,7 @@ class DetectorConfig(BaseModel):
     """Runtime configuration for the pretrained YOLO detector."""
 
     model_weights: str = Field(default_factory=default_model_weights)
-    confidence_threshold: float = Field(default=0.25, ge=0.01, le=0.99)
+    confidence_threshold: float = Field(default=0.35, ge=0.01, le=0.99)
     img_size: int = Field(default=640, ge=160, le=1920)
     device: str = "auto"  # "auto" | "cpu" | "cuda" | "0"
     enable_tracking: bool = True
@@ -150,6 +150,7 @@ class YoloObjectDetector:
             self.initialize()
 
         active_classes = getattr(self, "_active_classes", self.config.supported_classes)
+        class_filter = None if self.config.detect_all_coco else list(active_classes.keys())
         if self.config.enable_tracking:
             try:
                 results = self._model.track(
@@ -157,7 +158,7 @@ class YoloObjectDetector:
                     conf=self.config.confidence_threshold,
                     imgsz=self.config.img_size,
                     device=self._device,
-                    classes=list(active_classes.keys()),
+                    classes=class_filter,
                     tracker="bytetrack.yaml",
                     persist=True,
                     verbose=False,
@@ -169,7 +170,7 @@ class YoloObjectDetector:
                     conf=self.config.confidence_threshold,
                     imgsz=self.config.img_size,
                     device=self._device,
-                    classes=list(active_classes.keys()),
+                    classes=class_filter,
                     verbose=False,
                 )
         else:
@@ -178,7 +179,7 @@ class YoloObjectDetector:
                 conf=self.config.confidence_threshold,
                 imgsz=self.config.img_size,
                 device=self._device,
-                classes=list(active_classes.keys()),
+                classes=class_filter,
                 verbose=False,
             )
 

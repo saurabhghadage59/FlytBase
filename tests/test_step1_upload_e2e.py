@@ -169,3 +169,82 @@ def test_live_camera_ws_backpressure_and_alert_evidence(tmp_path: Path) -> None:
     finally:
         if session_id:
             shutil.rmtree(Path("data/frames/camera_evidence") / session_id, ignore_errors=True)
+
+
+def test_non_person_non_vehicle_objects_log_observations_without_alerting(tmp_path: Path) -> None:
+    """Other COCO objects (e.g. bottle, chair, cell phone) log observations with 0 alerts."""
+    from datetime import datetime, timezone
+    from sentinel.app.config import ZoneId
+    from sentinel.app.intelligence import EventMemoryService
+    from sentinel.app.perception.detection_models import Detection
+    from sentinel.app.perception.detector import DetectorConfig
+    from sentinel.app.perception.frame_extractor import ExtractedFrame
+    from sentinel.app.perception.perception_adapter import PerceptionAdapter
+    from sentinel.app.scoring import ScoringAndAlertService
+    from sentinel.app.storage import FrameRepository, ObservationRepository
+
+    cfg = DetectorConfig(detect_all_coco=True)
+    assert cfg.confidence_threshold == 0.35
+    assert cfg.img_size == 640
+
+    db = DatabaseManager(tmp_path / "other_obj.db")
+    db.initialize()
+    t0 = datetime(2026, 12, 15, 0, 1, tzinfo=timezone.utc)
+    ef = ExtractedFrame(
+        video_id="CAM-TEST",
+        frame_id="CAM-TEST-F00001",
+        processing_run_id="CAM-TEST",
+        original_frame_index=0,
+        source_timestamp_ms=0.0,
+        timestamp_reliable=True,
+        width=640,
+        height=480,
+        original_image_path="camera://CAM-TEST/F00001",
+        extracted_at=t0,
+    )
+    dets = [
+        Detection(
+            detection_id="DET-1",
+            frame_id=ef.frame_id,
+            class_id=39,
+            class_name="bottle",
+            confidence=0.82,
+            x_min=10.0,
+            y_min=260.0,
+            x_max=60.0,
+            y_max=380.0,
+            image_width=640,
+            image_height=480,
+            track_id=11,
+        ),
+        Detection(
+            detection_id="DET-2",
+            frame_id=ef.frame_id,
+            class_id=67,
+            class_name="cell phone",
+            confidence=0.79,
+            x_min=80.0,
+            y_min=260.0,
+            x_max=130.0,
+            y_max=350.0,
+            image_width=640,
+            image_height=480,
+            track_id=12,
+        ),
+    ]
+    frame_obj, obs_list = PerceptionAdapter().to_frame_and_observations(
+        ef, dets, zone=ZoneId.RESTRICTED_GATE, video_base_time_utc=t0
+    )
+    assert len(obs_list) == 2
+    assert {o.metadata["class_name"] for o in obs_list} == {"bottle", "cell phone"}
+
+    with db.transaction() as conn:
+        FrameRepository.insert_if_absent(conn, frame_obj)
+        for o in obs_list:
+            ObservationRepository.insert_if_absent(conn, o)
+
+    EventMemoryService(db).process_uncorrelated()
+    res = ScoringAndAlertService(db).run()
+    assert db.count_rows("observations") == 2
+    assert res.alerts_created == 0
+    assert db.count_rows("alerts") == 0

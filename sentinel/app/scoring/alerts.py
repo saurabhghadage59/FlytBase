@@ -55,11 +55,11 @@ class AlertRuleEngine:
         any_restricted_hours = any(
             self.schedule.is_restricted_hour(obs.timestamp) for obs in observations
         )
-        non_wildlife = event.object_category in {
+        is_person_or_vehicle = event.object_category in {
             ObjectCategory.PERSON,
             ObjectCategory.VEHICLE,
-            ObjectCategory.DRONE,
         }
+        non_wildlife = is_person_or_vehicle
         has_incomplete_or_conflicting = any(
             obs.quality in {ObservationQuality.INCOMPLETE, ObservationQuality.CONFLICTING}
             for obs in observations
@@ -80,7 +80,8 @@ class AlertRuleEngine:
 
         # Rule A: High SPS activity in restricted zones
         a_hit = (
-            not passing_by_suppressed
+            is_person_or_vehicle
+            and not passing_by_suppressed
             and sps_result.severity_band == SeverityBand.HIGH
             and is_restricted_zone
         )
@@ -167,7 +168,8 @@ class AlertRuleEngine:
 
         # Rule C: Elevated SPS with sufficiently strong evidence
         c_hit = (
-            not passing_by_suppressed
+            is_person_or_vehicle
+            and not passing_by_suppressed
             and sps_result.sps >= self.policy.elevated_sps_threshold
             and ecs_result.ecs >= self.policy.strong_ecs_threshold
         )
@@ -197,7 +199,8 @@ class AlertRuleEngine:
 
         # Rule D: High SPS but low ECS -> review-needed alert with explicit uncertainty
         d_hit = (
-            not passing_by_suppressed
+            is_person_or_vehicle
+            and not passing_by_suppressed
             and sps_result.sps >= self.policy.high_sps_threshold
             and ecs_result.ecs < self.policy.low_ecs_threshold
         )
@@ -227,7 +230,8 @@ class AlertRuleEngine:
 
         # Rule E: Incomplete/conflicting evidence limitation record
         e_hit = (
-            not passing_by_suppressed
+            is_person_or_vehicle
+            and not passing_by_suppressed
             and ecs_result.ecs < self.policy.low_ecs_threshold
             and (has_incomplete_or_conflicting or has_missing_telemetry)
         )
