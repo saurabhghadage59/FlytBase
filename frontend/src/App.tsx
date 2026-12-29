@@ -379,6 +379,26 @@ export default function App() {
         </div>
       )}
 
+      {overview?.summary && (
+        <div className="mx-3 mt-2 rounded border border-sky-500/30 bg-[#0A1324] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[11px] text-slate-200">
+            <strong className="text-sky-400 mr-1.5">AI VIDEO SUMMARY:</strong>
+            {overview.summary}
+          </div>
+          <div className="flex gap-1.5">
+            <button onClick={() => { setChatOpen(true); setChatInput("Give summary from 12:00 to 13:00"); }} className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-sky-300">
+              Time Summary
+            </button>
+            <button onClick={() => { setChatOpen(true); setChatInput("Show me all trucks between 12:00 and 12:30"); }} className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-sky-300">
+              Trucks 12:00-12:30
+            </button>
+            <button onClick={() => { setChatOpen(true); setChatInput("Which colour vehicle was spotted?"); }} className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-sky-300">
+              Which Colour?
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Tactical Grid: Left 8 Cols (Hero Feed + Bottom Stats/Behavior) | Right 4 Cols (Tracking, Heatmap, Analytics/Alert) */}
       <div className="flex-1 grid lg:grid-cols-12 gap-3 p-3">
         {/* LEFT 8 COLS */}
@@ -694,8 +714,27 @@ export default function App() {
                   <div className="font-semibold text-slate-100">{selectedAlert.title}</div>
                   <div>Rule: <code className="text-sky-300">{selectedAlert.rule_id}</code></div>
                   <div className="text-slate-300">{selectedAlert.rationale}</div>
+                  {selectedAlert.two_dimensional_interpretation && (
+                    <div className="text-sky-200 border-t border-slate-800 pt-1">
+                      <strong>Interpretation:</strong> {selectedAlert.two_dimensional_interpretation}
+                    </div>
+                  )}
                   <div className="text-amber-300">Action: {selectedAlert.recommended_action}</div>
                 </div>
+                {selectedAlert.evidence_timeline?.length > 0 && (
+                  <div className="rounded bg-[#060B16] border border-slate-800 p-2 space-y-1 max-h-24 overflow-y-auto">
+                    <div className="text-[10px] uppercase text-slate-400">Evidence Timeline (Click to jump)</div>
+                    {selectedAlert.evidence_timeline.map((ev) => (
+                      <div
+                        key={ev.frame_id}
+                        onClick={() => jumpToFrame(ev.frame_id)}
+                        className="text-[10px] font-mono text-slate-300 hover:text-sky-300 cursor-pointer truncate"
+                      >
+                        • <span className="text-sky-400">{ev.frame_id}</span> ({ev.timestamp.slice(11, 19)}Z) — {ev.activity}
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-1.5 text-[10px]">
                   <div className="rounded bg-[#060B16] border border-slate-800 p-1.5">
                     <div className="font-semibold text-orange-300 mb-0.5">SPS ({(selectedAlert.sps / 100).toFixed(2)})</div>

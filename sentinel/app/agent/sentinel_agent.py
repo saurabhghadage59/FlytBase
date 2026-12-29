@@ -6,12 +6,15 @@ facts, and explicitly states when the stored data does not contain an answer.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 import re
 from pathlib import Path
 from typing import Any
 
+import requests
 from pydantic import BaseModel, Field
 
 from sentinel.app.config import PROJECT_ROOT
@@ -109,9 +112,80 @@ class SentinelAnalystAgent:
         self.service = DashboardQueryService(db_path)
         self.llm_api_key = os.getenv("SENTINEL_LLM_API_KEY", "").strip()
         self.llm_model = os.getenv("SENTINEL_LLM_MODEL", "gpt-4o-mini").strip()
+        self.llm_base_url = os.getenv(
+            "SENTINEL_LLM_BASE_URL", "https://api.openai.com/v1"
+        ).rstrip("/")
+        self.cache_path = PROJECT_ROOT / "data" / "processing" / "llm_cache.json"
+
+    def _narrate_with_optional_llm(self, question: str, evidence: AgentAnswer) -> AgentAnswer:
+        """Turn retrieved structured evidence into a clear explanation if LLM key is set.
+
+        Never decides alerts and never invents timestamps, IDs, or identities.
+        Falls back cleanly to deterministic ``evidence.answer`` when no key is set.
+        """
+        if not self.llm_api_key or not evidence.data_available:
+            return evidence
+
+        cache_key = hashlib.sha256(
+            f"{self.llm_model}:{question}:{evidence.answer}:{evidence.cited_frame_ids}".encode()
+        ).hexdigest()[:16]
+        cache: dict[str, str] = {}
+        if self.cache_path.is_file():
+            try:
+                cache = json.loads(self.cache_path.read_text(encoding="utf-8"))
+            except Exception:
+                cache = {}
+        if cache_key in cache:
+            return evidence.model_copy(
+                update={"answer": cache[cache_key], "mode": f"llm_cached:{self.llm_model}"}
+            )
+
+        prompt = (
+            "You are Sentinel's read-only security analyst. Rewrite the retrieved factual "
+            "evidence below into a clear, concise 1-3 sentence answer. STRICT RULES: "
+            "Use ONLY the provided facts and frame/event/alert IDs. NEVER invent timestamps, "
+            "observations, identities, or rules.\n\n"
+            f"Question: {question}\n"
+            f"Retrieved summary: {evidence.answer}\n"
+            f"Cited frames: {evidence.cited_frame_ids}\n"
+            f"Cited events: {evidence.cited_event_ids}\n"
+            f"Cited alerts: {evidence.cited_alert_ids}\n"
+        )
+        try:
+            resp = requests.post(
+                f"{self.llm_base_url}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {self.llm_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": self.llm_model,
+                    "temperature": 0.0,
+                    "messages": [{"role": "user", "content": prompt}],
+                },
+                timeout=15,
+            )
+            resp.raise_for_status()
+            text = resp.json()["choices"][0]["message"]["content"].strip()
+            if text:
+                cache[cache_key] = text
+                self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+                self.cache_path.write_text(
+                    json.dumps(cache, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+                )
+                return evidence.model_copy(
+                    update={"answer": text, "mode": f"llm:{self.llm_model}"}
+                )
+        except Exception as exc:
+            logger.warning("Optional LLM narration failed (%s); using deterministic output.", exc)
+        return evidence
 
     def ask(self, question: str) -> AgentAnswer:
         """Answer a natural-language question strictly from read-only DB tools."""
+        raw_ans = self._ask_deterministic(question)
+        return self._narrate_with_optional_llm(question, raw_ans)
+
+    def _ask_deterministic(self, question: str) -> AgentAnswer:
         q = question.strip()
         ql = q.lower()
         ok, msg = self.service.health_check()

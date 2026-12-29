@@ -59,6 +59,16 @@ export interface AlertDetail extends AlertSummary {
   thresholds: Record<string, number>;
   merge_history: Array<{ observation_id: string; decision: string; rationale: string }>;
   operator_actions: OperatorAction[];
+  evidence_timeline: Array<{
+    frame_id: string;
+    timestamp: string;
+    zone: string;
+    object_category: string | null;
+    activity: string;
+    description: string;
+    telemetry_id: string | null;
+  }>;
+  two_dimensional_interpretation?: string;
   verify_result: {
     before_sps: number;
     before_ecs: number;

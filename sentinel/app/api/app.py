@@ -1011,9 +1011,44 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                         (alert_id,),
                     ).fetchall()
                 ]
+            evidence_timeline: list[dict[str, Any]] = []
+            fids = detail.get("evidence_frame_ids") or []
+            if fids and _table_exists(conn, "frames"):
+                placeholders = ",".join("?" for _ in fids)
+                evidence_timeline = [
+                    dict(r)
+                    for r in conn.execute(
+                        f"SELECT frame_id, timestamp, zone, object_category, activity, description, telemetry_id "
+                        f"FROM frames WHERE frame_id IN ({placeholders}) ORDER BY timestamp ASC;",
+                        fids,
+                    ).fetchall()
+                ]
+
+            sps_val = float(detail.get("sps") or 0.0)
+            ecs_val = float(detail.get("ecs") or 0.0)
+            if sps_val >= 75.0 and ecs_val < 70.0:
+                interpretation = (
+                    "High potential concern, but supporting evidence is incomplete/moderate. "
+                    "Operator review required rather than treating as confirmed."
+                )
+            elif sps_val >= 50.0 and ecs_val >= 70.0:
+                interpretation = (
+                    "Elevated/High security pressure backed by strong evidence completeness. "
+                    "Review supporting frames and verify whether intervention is required."
+                )
+            elif ecs_val < 50.0:
+                interpretation = (
+                    "Evidence confidence is low due to incomplete/conflicting observations or missing telemetry. "
+                    "Verify source frames before drawing conclusions."
+                )
+            else:
+                interpretation = "Contextual alert logged for operator awareness."
+
             detail["merge_history"] = merge_history
             detail["verify_result"] = verify_rec
             detail["operator_actions"] = op_actions
+            detail["evidence_timeline"] = evidence_timeline
+            detail["two_dimensional_interpretation"] = interpretation
         finally:
             conn.close()
         return detail
