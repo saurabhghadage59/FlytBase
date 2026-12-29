@@ -44,6 +44,7 @@ class DetectorConfig(BaseModel):
     img_size: int = Field(default=640, ge=160, le=1920)
     device: str = "auto"  # "auto" | "cpu" | "cuda" | "0"
     enable_tracking: bool = True
+    detect_all_coco: bool = False
     supported_classes: dict[int, str] = Field(
         default_factory=lambda: dict(SUPPORTED_COCO_CLASSES)
     )
@@ -112,11 +113,16 @@ class YoloObjectDetector:
             # Align supported class-ID mapping dynamically with model.names
             model_names = getattr(self._model, "names", None)
             if isinstance(model_names, dict):
-                self._active_classes = {
-                    int(k): str(v).lower()
-                    for k, v in model_names.items()
-                    if str(v).lower() in ALLOWED_CLASS_NAMES
-                }
+                if self.config.detect_all_coco:
+                    self._active_classes = {
+                        int(k): str(v).lower() for k, v in model_names.items()
+                    }
+                else:
+                    self._active_classes = {
+                        int(k): str(v).lower()
+                        for k, v in model_names.items()
+                        if str(v).lower() in ALLOWED_CLASS_NAMES
+                    }
             else:
                 self._active_classes = dict(self.config.supported_classes)
             weights_label = Path(self.config.model_weights).name

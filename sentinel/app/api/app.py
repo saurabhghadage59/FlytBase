@@ -570,6 +570,16 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
             "llm_key_configured": bool(os.getenv("SENTINEL_LLM_API_KEY", "").strip()),
         }
 
+    @app.get("/api/camera-evidence/{session_id}/{filename}")
+    def get_camera_evidence_image(session_id: str, filename: str) -> FileResponse:
+        root = (PROJECT_ROOT / "data" / "frames" / "camera_evidence").resolve()
+        safe_sid = sanitize_filename(session_id)
+        safe_file = sanitize_filename(filename)
+        cand = (root / safe_sid / safe_file).resolve()
+        if root not in cand.parents or not cand.is_file():
+            raise HTTPException(status_code=404, detail="Saved evidence frame not found.")
+        return FileResponse(str(cand))
+
     @app.get("/api/zones")
     def list_zones() -> list[dict[str, Any]]:
         zones = load_zones_from_yaml()
@@ -1149,6 +1159,7 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                 model_weights="yolo11n.pt",
                 confidence_threshold=max(0.05, min(0.95, float(confidence_threshold))),
                 enable_tracking=True,
+                detect_all_coco=True,
             )
         )
         detector.initialize()
@@ -1262,6 +1273,7 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
 
             # Save ONLY alert evidence frames (never raw video or non-alert frames)
             alert_saved = False
+            saved_evidence_url: str | None = None
             if scoring_rep.alerts_created > 0 or scoring_rep.alerts_deduplicated_updated > 0:
                 evidence_dir.mkdir(parents=True, exist_ok=True)
                 ev_orig = evidence_dir / f"{frame_id}.jpg"
@@ -1269,6 +1281,7 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                 cv2.imwrite(str(ev_orig), frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])
                 FrameAnnotator().annotate(ev_orig, det_res.detections, ev_ann)
                 alert_saved = True
+                saved_evidence_url = f"/api/camera-evidence/{session_id}/{frame_id}_annotated.jpg"
 
             # Queue VLM ONLY on key events (new alert or high-interest activity not yet described)
             vlm_jobs: list[tuple[str, bytes, list[str]]] = []
@@ -1315,6 +1328,7 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
             ]
 
             proc_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            top_event = all_events[0] if all_events else None
             payload = {
                 "type": "camera_result",
                 "session_id": session_id,
@@ -1327,7 +1341,13 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                 "observations": obs_payload,
                 "events": all_events,
                 "alerts": all_alerts,
+                "latest_sps": top_event.get("sps") if top_event else 0.0,
+                "latest_ecs": top_event.get("ecs") if top_event else 0.0,
+                "latest_band": top_event.get("severity_band") if top_event else "NORMAL",
+                "latest_activity": top_event.get("activity_summary") if top_event else "none",
+                "latest_story": top_event.get("summary") if top_event else "Monitoring live camera feed.",
                 "alert_evidence_saved": alert_saved,
+                "saved_evidence_url": saved_evidence_url,
                 "simulated_telemetry": {
                     "telemetry_id": tel_id,
                     "simulated": True,

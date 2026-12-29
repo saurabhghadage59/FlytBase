@@ -103,6 +103,12 @@ export default function App() {
   const [camDetections, setCamDetections] = useState<Array<Record<string, any>>>([]);
   const [camTelemetryLabel, setCamTelemetryLabel] = useState<string>("SIMULATED TELEMETRY — NOT REAL FLIGHT DATA");
   const [camAlertSaved, setCamAlertSaved] = useState<boolean>(false);
+  const [camSps, setCamSps] = useState<number>(0);
+  const [camEcs, setCamEcs] = useState<number>(0);
+  const [camBand, setCamBand] = useState<string>("NORMAL");
+  const [camActivity, setCamActivity] = useState<string>("none");
+  const [camStory, setCamStory] = useState<string>("Start Live Camera to stream behavioral activity, SPS, and ECS.");
+  const [camSavedFrames, setCamSavedFrames] = useState<Array<{ frame_id: string; url: string }>>([]);
 
   const camVideoRef = useRef<HTMLVideoElement | null>(null);
   const camOverlayRef = useRef<HTMLCanvasElement | null>(null);
@@ -114,7 +120,6 @@ export default function App() {
   const camSeqRef = useRef<number>(0);
   const camSentAtRef = useRef<number>(0);
   const camTimestampsRef = useRef<number[]>([]);
-  const [opNote, setOpNote] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [chatLog, setChatLog] = useState<ChatResponse[]>([]);
@@ -292,6 +297,12 @@ export default function App() {
     setAlerts([]);
     setSelectedAlert(null);
     setCamAlertSaved(false);
+    setCamSps(0);
+    setCamEcs(0);
+    setCamBand("NORMAL");
+    setCamActivity("none");
+    setCamStory("Streaming live camera feed...");
+    setCamSavedFrames([]);
     setCamStatus("connecting");
 
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -349,12 +360,42 @@ export default function App() {
           const dets = msg.detections || [];
           setCamDetections(dets);
           drawCameraOverlay(dets);
-          if (msg.alert_evidence_saved) setCamAlertSaved(true);
+          setCamSps(Number(msg.latest_sps || 0));
+          setCamEcs(Number(msg.latest_ecs || 0));
+          setCamBand(String(msg.latest_band || "NORMAL"));
+          setCamActivity(String(msg.latest_activity || "none"));
+          if (msg.latest_story) setCamStory(String(msg.latest_story));
+          if (msg.alert_evidence_saved && msg.saved_evidence_url) {
+            setCamAlertSaved(true);
+            setCamSavedFrames((prev) => {
+              if (prev.some((f) => f.frame_id === msg.frame_id)) return prev;
+              return [{ frame_id: msg.frame_id, url: msg.saved_evidence_url }, ...prev].slice(0, 24);
+            });
+          }
           if (msg.observations?.length) {
             setObservations((prev) => [...msg.observations, ...prev].slice(0, 120));
           }
           if (msg.alerts) {
             setAlerts(msg.alerts);
+            if (msg.alerts.length && !selectedAlert) {
+              const a0 = msg.alerts[0];
+              setSelectedAlert({
+                ...a0,
+                band: a0.band || msg.latest_band || "ELEVATED",
+                object_category: a0.object_category || null,
+                activity_summary: a0.activity_summary || msg.latest_activity || "",
+                first_seen: a0.first_seen || msg.timestamp,
+                last_seen: a0.last_seen || msg.timestamp,
+                evidence_frame_ids: a0.evidence_frame_ids || [msg.frame_id],
+                sps_terms: a0.sps_terms || [],
+                ecs_terms: a0.ecs_terms || [],
+                thresholds: {},
+                merge_history: [],
+                operator_actions: [],
+                evidence_timeline: [],
+                verify_result: null,
+              });
+            }
           }
 
           // Strict backpressure: schedule next frame ONLY after previous result returns (~5 fps target)
@@ -511,18 +552,6 @@ export default function App() {
     }
   };
 
-  const handleOperatorAction = async (action: "acknowledged" | "escalated" | "dismissed") => {
-    if (!selectedAlert) return;
-    try {
-      await api.alertAction(selectedAlert.alert_id, action, opNote, dataset);
-      setOpNote("");
-      setSelectedAlert(await api.alertDetail(selectedAlert.alert_id, dataset));
-      setAlerts(await api.alerts(dataset));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save operator action.");
-    }
-  };
-
   const handleAsk = async () => {
     if (!chatInput.trim()) return;
     try {
@@ -621,7 +650,7 @@ export default function App() {
               onClick={() => setMainTab("alerts")}
               className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 transition ${mainTab === "alerts" ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-400 hover:text-slate-200"}`}
             >
-              <AlertTriangle size={11} /> Alerts & Escalation ({alerts.length})
+              <AlertTriangle size={11} /> Alerts ({alerts.length})
             </button>
           </div>
         </div>
@@ -909,43 +938,27 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Card 3: Operator Escalation & Supporting Video Frames */}
-                <div className="grid md:grid-cols-2 gap-4">
-                  <div className="rounded-xl border border-slate-800 bg-[#0A1120] p-4 space-y-3">
-                    <div>
-                      <div className="font-semibold text-slate-100 text-xs">Operator Decision & Escalation</div>
-                      <div className="text-[11px] text-slate-400">Human operator remains final decision-maker.</div>
+                {/* Card 3: Saved Index Frames (No Escalation Engine) */}
+                <div className="rounded-xl border border-slate-800 bg-[#0A1120] p-4 space-y-3">
+                  <div>
+                    <div className="font-semibold text-slate-100 text-xs">
+                      Saved Index Frames ({selectedAlert.evidence_timeline?.length || selectedAlert.evidence_frame_ids?.length || camSavedFrames.length})
                     </div>
-                    <input
-                      value={opNote}
-                      onChange={(e) => setOpNote(e.target.value)}
-                      placeholder="Optional operator note (e.g. verified authorized staff)..."
-                      className="w-full bg-[#060B16] border border-slate-700 rounded-lg px-3 py-2 text-xs"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <button onClick={() => handleOperatorAction("acknowledged")} className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs">Acknowledge</button>
-                      <button onClick={() => handleOperatorAction("escalated")} className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold text-xs">Escalate</button>
-                      <button onClick={() => handleOperatorAction("dismissed")} className="px-3.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-semibold text-xs">Dismiss</button>
+                    <div className="text-[11px] text-slate-400">
+                      Annotated evidence frames indexed for this alert. Click any frame to inspect it in Live Monitor.
                     </div>
-                    {selectedAlert.operator_actions?.length > 0 && (
-                      <div className="pt-2 border-t border-slate-800 space-y-1 max-h-24 overflow-y-auto">
-                        {selectedAlert.operator_actions.map((act) => (
-                          <div key={act.action_id} className="text-[11px] font-mono text-slate-300">
-                            [{act.acted_at.slice(11, 19)}Z] <strong className="text-sky-300">{act.action_status.toUpperCase()}</strong> {act.operator_note ? `— ${act.operator_note}` : ""}
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
-
-                  <div className="rounded-xl border border-slate-800 bg-[#0A1120] p-4 space-y-3">
-                    <div>
-                      <div className="font-semibold text-slate-100 text-xs">
-                        Supporting Evidence Frames ({selectedAlert.evidence_timeline?.length || selectedAlert.evidence_frame_ids?.length || 0})
-                      </div>
-                      <div className="text-[11px] text-slate-400">Click any frame to inspect its bounding boxes in Live Monitor.</div>
+                  {camSavedFrames.length > 0 && inputMode === "camera" ? (
+                    <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto">
+                      {camSavedFrames.map((sf) => (
+                        <div key={sf.frame_id} className="rounded-lg bg-[#060B16] border border-slate-800 overflow-hidden">
+                          <img src={sf.url} alt={sf.frame_id} className="w-full h-28 object-cover bg-black" />
+                          <div className="px-2 py-1 text-[10px] font-mono text-sky-300 truncate">{sf.frame_id}</div>
+                        </div>
+                      ))}
                     </div>
-                    <div className="max-h-36 overflow-y-auto space-y-1.5">
+                  ) : (
+                    <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto">
                       {(selectedAlert.evidence_timeline || []).map((ev) => (
                         <button
                           key={ev.frame_id}
@@ -953,14 +966,22 @@ export default function App() {
                             jumpToFrame(ev.frame_id);
                             setMainTab("monitor");
                           }}
-                          className="w-full text-left px-3 py-1.5 rounded-lg bg-[#060B16] hover:bg-slate-800 border border-slate-800 text-[11px] font-mono text-slate-300 flex justify-between items-center"
+                          className="text-left rounded-lg bg-[#060B16] hover:bg-slate-800 border border-slate-800 overflow-hidden transition"
                         >
-                          <span className="text-sky-400">{ev.frame_id}</span>
-                          <span className="text-slate-400">{ev.zone.replace("_", " ")} · {ev.timestamp.slice(11, 19)}Z</span>
+                          <img
+                            src={`/api/frames/${ev.frame_id}/image/annotated?dataset=${dataset}`}
+                            alt={ev.frame_id}
+                            className="w-full h-24 object-cover bg-black"
+                            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                          />
+                          <div className="p-2 text-[10px] font-mono flex justify-between items-center">
+                            <span className="text-sky-400 truncate">{ev.frame_id}</span>
+                            <span className="text-slate-400 ml-1 shrink-0">{ev.timestamp.slice(11, 19)}Z</span>
+                          </div>
                         </button>
                       ))}
                     </div>
-                  </div>
+                  )}
                 </div>
               </>
             )}
@@ -1081,19 +1102,37 @@ export default function App() {
               </span>
             </div>
 
+            {/* Live Camera Behavioral Activity, SPS & ECS Bar */}
+            {inputMode === "camera" && (
+              <div className="border-t border-slate-800/80 bg-[#080F1E] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-orange-500/15 border border-orange-500/30 font-mono text-orange-300">
+                    SPS: <strong>{camSps.toFixed(1)}</strong>/100 ({camBand})
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 font-mono text-sky-300">
+                    ECS: <strong>{camEcs.toFixed(1)}</strong>/100
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 font-mono text-emerald-300">
+                    Activity: <strong>{camActivity}</strong>
+                  </span>
+                </div>
+                <span className="text-slate-300 truncate max-w-[420px]">{camStory}</span>
+              </div>
+            )}
+
             {/* Real-Time Detected Objects (Bounding Boxes & Confidence %) */}
             <div className="border-t border-slate-800/80 bg-[#070C17] px-3 py-2 flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
-                Frame Detections ({(activeLive?.detections || selectedFrame?.detections || []).length}):
+                Frame Detections ({(inputMode === "camera" ? camDetections : (activeLive?.detections || selectedFrame?.detections || [])).length}):
               </span>
-              {(activeLive?.detections || selectedFrame?.detections || []).length > 0 ? (
-                (activeLive?.detections || selectedFrame?.detections || []).map((d, i) => (
+              {(inputMode === "camera" ? camDetections : (activeLive?.detections || selectedFrame?.detections || [])).length > 0 ? (
+                (inputMode === "camera" ? camDetections : (activeLive?.detections || selectedFrame?.detections || [])).map((d, i) => (
                   <span
                     key={`${d.class_name}-${i}`}
                     className="px-2 py-0.5 rounded bg-sky-950/60 border border-sky-500/30 font-mono text-[10px] text-sky-200"
                   >
                     {d.class_name}
-                    {d.track_id != null ? ` #${d.track_id}` : ""} · {(d.confidence * 100).toFixed(1)}% · [
+                    {d.track_id != null ? ` #${d.track_id}` : ""} · {(Number(d.confidence) * 100).toFixed(1)}% · [
                     {Math.round(d.x_min)},{Math.round(d.y_min)},{Math.round(d.x_max)},{Math.round(d.y_max)}]
                   </span>
                 ))
