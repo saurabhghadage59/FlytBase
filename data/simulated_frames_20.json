@@ -1,0 +1,22 @@
+[
+  {"frame_id": "F01", "time": "08:15", "location": "main gate", "x": 10.0, "y": 20.0, "altitude": 25.0, "description": "Silver sedan entering main gate"},
+  {"frame_id": "F02", "time": "09:00", "location": "garage", "x": 45.0, "y": 15.0, "altitude": 22.0, "description": "Blue Ford F150 at garage"},
+  {"frame_id": "F03", "time": "09:30", "location": "loading dock", "x": 80.0, "y": 30.0, "altitude": 28.0, "description": "White delivery van parked at loading dock"},
+  {"frame_id": "F04", "time": "10:15", "location": "parking lot", "x": 35.0, "y": 50.0, "altitude": 24.0, "description": "Person walking across parking lot"},
+  {"frame_id": "F05", "time": "11:00", "location": "warehouse", "x": 60.0, "y": 40.0, "altitude": 26.0, "description": "Red forklift moving pallets at warehouse"},
+  {"frame_id": "F06", "time": "12:00", "location": "garage", "x": 46.0, "y": 16.0, "altitude": 22.0, "description": "Blue Ford F150 at garage"},
+  {"frame_id": "F07", "time": "12:20", "location": "parking lot", "x": 30.0, "y": 55.0, "altitude": 25.0, "description": "Green SUV parked in parking lot"},
+  {"frame_id": "F08", "time": "13:10", "location": "perimeter", "x": 95.0, "y": 10.0, "altitude": 30.0, "description": "Scene clear along east perimeter"},
+  {"frame_id": "F09", "time": "14:05", "location": "main gate", "x": 12.0, "y": 21.0, "altitude": 24.0, "description": "Blue Ford F150 entering main gate"},
+  {"frame_id": "F10", "time": "15:00", "location": "warehouse", "x": 62.0, "y": 42.0, "altitude": 26.0, "description": "Person inspecting boxes at warehouse"},
+  {"frame_id": "F11", "time": "16:30", "location": "parking lot", "x": 33.0, "y": 52.0, "altitude": 25.0, "description": "Black car exiting parking lot"},
+  {"frame_id": "F12", "time": "17:45", "location": "loading dock", "x": 82.0, "y": 28.0, "altitude": 27.0, "description": "White truck departing loading dock"},
+  {"frame_id": "F13", "time": "18:30", "location": "main gate", "x": 11.0, "y": 19.0, "altitude": 24.0, "description": "Person loitering at main gate"},
+  {"frame_id": "F14", "time": "18:35", "location": "main gate", "x": 11.5, "y": 19.5, "altitude": 24.0, "description": "Person loitering at main gate"},
+  {"frame_id": "F15", "time": "18:40", "location": "main gate", "x": 12.0, "y": 20.0, "altitude": 24.0, "description": "Person standing near main gate"},
+  {"frame_id": "F16", "time": "20:00", "location": "perimeter", "x": 90.0, "y": 12.0, "altitude": 30.0, "description": "Scene clear along perimeter"},
+  {"frame_id": "F17", "time": "21:15", "location": "parking lot", "x": 34.0, "y": 51.0, "altitude": 25.0, "description": "Dark sedan parked in parking lot"},
+  {"frame_id": "F18", "time": "23:10", "location": "restricted area", "x": 70.0, "y": 75.0, "altitude": 28.0, "description": "Person walking near restricted area"},
+  {"frame_id": "F19", "time": "00:05", "location": "restricted gate", "x": 15.0, "y": 80.0, "altitude": 26.0, "description": "Person standing at restricted gate"},
+  {"frame_id": "F20", "time": "05:30", "location": "main gate", "x": 10.5, "y": 20.5, "altitude": 25.0, "description": "Scene clear at main gate"}
+]
