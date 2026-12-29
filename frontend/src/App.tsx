@@ -1023,36 +1023,16 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Content: Real-Only Upload vs Demo Monitor vs Demo Alerts */}
+      {/* Main Content: Real-Only Upload (12-col SOC Layout) vs Demo Monitor vs Demo Alerts */}
       {mainTab === "upload_real" ? (
-        <div className="flex-1 p-4 max-w-[1600px] w-full mx-auto space-y-4">
-          <div className="rounded-xl border border-slate-800 bg-[#0A1120] p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-              <div>
-                <h1 className="text-sm font-bold text-emerald-300 flex items-center gap-2">
-                  <Upload size={15} /> Real Drone Video Analysis (VisDrone YOLO11m + ByteTrack · 5 FPS)
-                </h1>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Results come strictly from your uploaded video only. No sample data or default location is used (blank = &quot;unknown&quot;).
-                </p>
-              </div>
+        <div className="flex-1 grid lg:grid-cols-12 gap-3 p-3">
+          {/* LEFT 8 COLS: VIDEO + ZONE DRAWING + BOTTOM ANALYTICS / OBJECT LOG */}
+          <div className="lg:col-span-8 flex flex-col gap-3">
+            {/* Compact Upload Controls Bar */}
+            <div className="rounded-lg border border-slate-800 bg-[#0A1120] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={realLocation}
-                  onChange={(e) => setRealLocation(e.target.value)}
-                  placeholder="Location (optional, blank = unknown)"
-                  className="bg-[#060B16] border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100 w-56"
-                />
-                <input
-                  type="text"
-                  value={realStartTime}
-                  onChange={(e) => setRealStartTime(e.target.value)}
-                  placeholder="Start time HH:MM (blank = unknown)"
-                  className="bg-[#060B16] border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100 w-52"
-                />
-                <label className="cursor-pointer px-3 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold flex items-center gap-1.5">
-                  <Upload size={13} /> {realUploadFile ? realUploadFile.name.slice(0, 22) : "Upload Drone Video"}
+                <label className="cursor-pointer px-3 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold flex items-center gap-1.5 text-[11px]">
+                  <Upload size={12} /> {realUploadFile ? realUploadFile.name.slice(0, 20) : "Upload Drone Video"}
                   <input
                     type="file"
                     accept=".mp4,.avi,.mov,.mkv"
@@ -1070,28 +1050,37 @@ export default function App() {
                     }}
                   />
                 </label>
+                <input
+                  type="text"
+                  value={realLocation}
+                  onChange={(e) => setRealLocation(e.target.value)}
+                  placeholder="Location (blank = unknown)"
+                  className="bg-[#060B16] border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100 w-44"
+                />
+                <input
+                  type="text"
+                  value={realStartTime}
+                  onChange={(e) => setRealStartTime(e.target.value)}
+                  placeholder="Time HH:MM (blank = unknown)"
+                  className="bg-[#060B16] border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100 w-44"
+                />
                 {realUploadFile && (
                   <button
                     onClick={() => void runRealUploadAnalysis()}
                     disabled={realLoading}
-                    className="px-3 py-1.5 rounded bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-semibold"
+                    className="px-2.5 py-1 rounded bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-semibold text-[11px]"
                   >
                     {realLoading ? "Processing (~5 FPS)..." : "Re-Analyze"}
                   </button>
                 )}
               </div>
-            </div>
-
-            <div className="rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
-              <span>
-                <strong>Restricted Zone (User-Drawn):</strong> Click on the frame below to draw polygon vertices (3+ points). With no zone drawn, zone score = 0/40.{" "}
-                <strong className="text-amber-300">Warning: Image-space zones are unreliable if the drone camera moves or pans.</strong>
-              </span>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-slate-300">Vertices: {realZonePoly.length}</span>
+              <div className="flex items-center gap-2 text-[10px]">
+                <span className="text-amber-300 font-mono">
+                  Zone: {realZonePoly.length >= 3 ? `${realZonePoly.length} pts (40 max)` : "None (0 pts)"}
+                </span>
                 <button
                   onClick={() => setRealZonePoly([])}
-                  className="px-2 py-0.5 rounded border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200"
+                  className="px-2 py-0.5 rounded border border-slate-700 bg-[#060B16] hover:bg-slate-800 text-slate-200"
                 >
                   Clear Zone
                 </button>
@@ -1104,52 +1093,77 @@ export default function App() {
               </div>
             )}
 
-            {realLoading && (
-              <div className="rounded-lg border border-sky-500/40 bg-sky-950/30 px-4 py-6 text-center text-sky-200 font-mono">
-                Running VisDrone YOLO11m (imgsz=960, conf=0.25) + ByteTrack at ~5 FPS and encoding annotated video...
-              </div>
-            )}
-          </div>
-
-          {!realResult && !realLoading && !realPreviewUrl && (
-            <div className="rounded-xl border border-slate-800 bg-[#0A1120] p-12 text-center text-slate-400">
-              Upload a drone video above to run real object detection, tracking, and security scoring. No sample data is shown here.
-            </div>
-          )}
-
-          {(realPreviewUrl || realResult) && (
-            <div className="grid lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-7 space-y-3">
-                {realResult && (
-                  <div className="rounded-xl border border-slate-800 bg-[#0A1120] overflow-hidden">
-                    <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-sky-300">Annotated Video ({realResult.run_id})</span>
-                      <span className="font-mono text-slate-400">{realResult.model}</span>
+            {/* HERO VIDEO VIEWPORT (Annotated Video + Zone Drawing Canvas) */}
+            <div className="rounded-lg border border-slate-800 bg-[#0A1120] overflow-hidden shadow-xl">
+              <div className="relative bg-black min-h-[340px] flex items-center justify-center">
+                {realLoading ? (
+                  <div className="p-10 text-center space-y-2">
+                    <div className="text-sky-300 font-mono text-xs">
+                      Running VisDrone YOLO11m (imgsz=960, conf=0.25) + ByteTrack at ~5 FPS...
                     </div>
+                    <div className="text-[11px] text-slate-400">
+                      Encoding annotated MP4 and computing per-track security scores.
+                    </div>
+                  </div>
+                ) : realResult ? (
+                  <div className="grid md:grid-cols-2 gap-0.5 bg-slate-900 w-full">
+                    <div className="relative">
+                      <video
+                        key={realResult.annotated_video_url}
+                        src={realResult.annotated_video_url}
+                        autoPlay
+                        muted
+                        playsInline
+                        loop
+                        controls
+                        className="w-full h-[330px] object-contain bg-black"
+                      />
+                      <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/80 border border-sky-500/40 text-[10px] font-mono text-sky-300">
+                        ANNOTATED · VISDRONE YOLO11M + BYTETRACK
+                      </div>
+                    </div>
+                    <div className="relative">
+                      {realResult.first_frame_url ? (
+                        <img
+                          src={realResult.first_frame_url}
+                          alt="Click to draw restricted zone"
+                          className="w-full h-[330px] object-contain bg-black"
+                        />
+                      ) : (
+                        <video
+                          src={realPreviewUrl || undefined}
+                          muted
+                          playsInline
+                          className="w-full h-[330px] object-contain bg-black"
+                        />
+                      )}
+                      <canvas
+                        ref={realZoneCanvasRef}
+                        width={640}
+                        height={360}
+                        onClick={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                          const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+                          setRealZonePoly((prev) => [...prev, [Number(nx.toFixed(4)), Number(ny.toFixed(4))]]);
+                        }}
+                        className="absolute inset-0 w-full h-full cursor-crosshair"
+                      />
+                      <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/80 border border-amber-500/40 text-[10px] font-mono text-amber-300 pointer-events-none">
+                        CLICK TO DRAW RESTRICTED ZONE ({realZonePoly.length} pts)
+                      </div>
+                    </div>
+                  </div>
+                ) : realPreviewUrl ? (
+                  <div className="relative w-full">
                     <video
-                      key={realResult.annotated_video_url}
-                      src={realResult.annotated_video_url}
+                      src={realPreviewUrl}
                       autoPlay
                       muted
                       playsInline
                       loop
-                      controls
-                      className="w-full max-h-[380px] object-contain bg-black"
+                      className="w-full h-[330px] object-contain bg-black"
                     />
-                  </div>
-                )}
-
-                <div className="rounded-xl border border-slate-800 bg-[#0A1120] overflow-hidden">
-                  <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-amber-300">Draw Restricted Zone on Video Frame (Click to add vertices)</span>
-                    <span className="font-mono text-slate-400">{realZonePoly.length >= 3 ? "Zone Active (40 pts)" : "No Zone (0 pts)"}</span>
-                  </div>
-                  <div className="relative bg-black flex justify-center">
-                    {realResult?.first_frame_url ? (
-                      <img src={realResult.first_frame_url} alt="First frame for zone drawing" className="w-full max-h-[260px] object-contain" />
-                    ) : (
-                      <video src={realPreviewUrl || undefined} muted playsInline className="w-full max-h-[260px] object-contain" />
-                    )}
                     <canvas
                       ref={realZoneCanvasRef}
                       width={640}
@@ -1163,112 +1177,107 @@ export default function App() {
                       className="absolute inset-0 w-full h-full cursor-crosshair"
                     />
                   </div>
-                </div>
+                ) : (
+                  <div className="h-[330px] flex flex-col items-center justify-center text-slate-400 gap-2 px-6 text-center">
+                    <Eye size={28} className="text-emerald-400" />
+                    <div className="text-slate-200 font-semibold">
+                      Upload a drone video to run real VisDrone YOLO11m + ByteTrack analysis.
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Zero sample or hard-coded results are shown here. Location and time default to &quot;unknown&quot; unless provided.
+                    </div>
+                  </div>
+                )}
               </div>
-
-              <div className="lg:col-span-5 space-y-3">
+              <div className="border-t border-slate-800 bg-[#080E1C] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                <span className="text-amber-300">
+                  Warning: Image-space zones are unreliable if the drone camera moves or pans.
+                </span>
                 {realResult && (
-                  <>
-                    <div className="rounded-xl border border-slate-800 bg-[#0A1120] p-4 space-y-3">
-                      <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">Upload Summary & Real Counts</h2>
-                      <p className="text-xs text-slate-200 leading-relaxed">{realResult.summary}</p>
-                      <div className="grid grid-cols-4 gap-2 text-center">
-                        <div className="rounded-lg bg-[#060B16] border border-slate-800 p-2">
-                          <div className="text-[10px] text-slate-400">Frames (5 FPS)</div>
-                          <div className="text-base font-bold text-sky-300">{realResult.counts.frames_processed}</div>
-                        </div>
-                        <div className="rounded-lg bg-[#060B16] border border-slate-800 p-2">
-                          <div className="text-[10px] text-slate-400">Detections</div>
-                          <div className="text-base font-bold text-slate-100">{realResult.counts.total_detections}</div>
-                        </div>
-                        <div className="rounded-lg bg-[#060B16] border border-slate-800 p-2">
-                          <div className="text-[10px] text-slate-400">Unique Tracks</div>
-                          <div className="text-base font-bold text-emerald-300">{realResult.counts.unique_tracks}</div>
-                        </div>
-                        <div className="rounded-lg bg-[#060B16] border border-slate-800 p-2">
-                          <div className="text-[10px] text-slate-400">Alerts (&ge;70)</div>
-                          <div className="text-base font-bold text-rose-400">{realResult.counts.alerts}</div>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5 text-[11px]">
-                        <span className="px-2 py-0.5 rounded bg-[#060B16] border border-slate-800 text-slate-300">
-                          Location: <strong>{realResult.location}</strong>
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-[#060B16] border border-slate-800 text-slate-300">
-                          Start Time: <strong>{realResult.start_time}</strong>
-                        </span>
-                        {Object.entries(realResult.counts.unique_tracks_by_class || {}).map(([cls, cnt]) => (
-                          <span key={cls} className="px-2 py-0.5 rounded bg-sky-950/50 border border-sky-500/30 text-sky-200 font-mono">
-                            {cls}: {String(cnt)}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
+                  <span className="font-mono text-slate-300">
+                    Location: <strong>{realResult.location}</strong> · Start Time: <strong>{realResult.start_time}</strong> · {realResult.counts.frames_processed} frames (~5 FPS)
+                  </span>
+                )}
+              </div>
+            </div>
 
-                    <div className="rounded-xl border border-slate-800 bg-[#0A1120] p-4 space-y-2">
-                      <h2 className="text-xs font-bold uppercase tracking-wider text-rose-300">
-                        Alerts (Score &ge; {realResult.scoring_config.alert_threshold}/100)
-                      </h2>
-                      {realResult.alerts.length === 0 ? (
-                        <div className="rounded-lg bg-[#060B16] border border-slate-800 p-3 text-slate-400">
-                          No track reached the alert threshold ({realResult.scoring_config.alert_threshold}/100).
-                        </div>
-                      ) : (
-                        realResult.alerts.map((a: any) => (
-                          <div key={a.alert_id} className="rounded-lg bg-rose-950/25 border border-rose-500/40 p-3 space-y-1">
-                            <div className="flex items-center justify-between font-semibold text-rose-200">
-                              <span>{a.object_class.toUpperCase()} Track #{a.track_id} · Location: {a.location}</span>
-                              <span className="font-mono text-rose-300">Score {a.score}/100</span>
-                            </div>
-                            <div className="text-[11px] text-slate-200">{a.reason}</div>
-                            <div className="text-[10px] font-mono text-slate-400">
-                              {a.first_frame_id} ({a.first_seen_time}) &rarr; {a.last_frame_id} ({a.last_seen_time})
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </>
+            {/* BOTTOM CARD: SCORE ANALYTICS CHART + OBJECT LOG (EACH TRACK ONCE) */}
+            <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                <span className="font-semibold text-slate-200 flex items-center gap-1.5">
+                  <Activity size={13} className="text-sky-400" />
+                  {realResult ? `Object Log & Track Security Scores (${realResult.tracks.length} Unique Tracks)` : "Object Log & Security Score Breakdown"}
+                </span>
+                {realResult && (
+                  <span className="text-[10px] font-mono text-slate-400">
+                    Zone 40 · Night 30 · Long Stay 20 · Repeat 10 · Alert &ge; {realResult.scoring_config.alert_threshold}
+                  </span>
                 )}
               </div>
 
-              {realResult && (
-                <div className="lg:col-span-12 rounded-xl border border-slate-800 bg-[#0A1120] p-4">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
-                    Object Log &amp; Security Scores (Each Track Logged Once)
-                  </h2>
-                  <div className="overflow-x-auto">
+              {!realResult ? (
+                <div className="py-6 text-center text-slate-500">
+                  Upload a video to populate track logs and security score components.
+                </div>
+              ) : (
+                <>
+                  {realResult.tracks.length > 0 && (
+                    <div className="h-[155px]">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={realResult.tracks.slice(0, 20).map((t: any) => ({
+                            track: `#${t.track_id} ${t.object_class}`,
+                            Zone: t.score_parts.restricted_zone,
+                            Night: t.score_parts.night,
+                            Stay: t.score_parts.long_stay,
+                            Repeat: t.score_parts.repeat_visit,
+                          }))}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                          <XAxis dataKey="track" stroke="#64748B" tick={{ fontSize: 10 }} />
+                          <YAxis domain={[0, 100]} stroke="#64748B" tick={{ fontSize: 10 }} />
+                          <Tooltip contentStyle={{ backgroundColor: "#080E1C", borderColor: "#334155", fontSize: 11 }} />
+                          <Bar dataKey="Zone" stackId="a" fill="#F97316" />
+                          <Bar dataKey="Night" stackId="a" fill="#A855F7" />
+                          <Bar dataKey="Stay" stackId="a" fill="#38BDF8" />
+                          <Bar dataKey="Repeat" stackId="a" fill="#22C55E" />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+
+                  <div className="overflow-x-auto max-h-[260px] overflow-y-auto">
                     <table className="w-full text-left border-collapse text-[11px]">
                       <thead>
                         <tr className="border-b border-slate-800 text-slate-400">
-                          <th className="py-1.5 pr-3">Track</th>
-                          <th className="py-1.5 pr-3">Object</th>
-                          <th className="py-1.5 pr-3">Location</th>
-                          <th className="py-1.5 pr-3">First Seen</th>
-                          <th className="py-1.5 pr-3">Last Seen</th>
-                          <th className="py-1.5 pr-3">Frames</th>
-                          <th className="py-1.5 pr-3">Dwell</th>
-                          <th className="py-1.5 pr-3">Zone (40)</th>
-                          <th className="py-1.5 pr-3">Night (30)</th>
-                          <th className="py-1.5 pr-3">Stay (20)</th>
-                          <th className="py-1.5 pr-3">Repeat (10)</th>
-                          <th className="py-1.5">Total (0-100)</th>
+                          <th className="py-1.5 pr-2">Track</th>
+                          <th className="py-1.5 pr-2">Object</th>
+                          <th className="py-1.5 pr-2">Location</th>
+                          <th className="py-1.5 pr-2">First Seen</th>
+                          <th className="py-1.5 pr-2">Last Seen</th>
+                          <th className="py-1.5 pr-2">Frames</th>
+                          <th className="py-1.5 pr-2">Dwell</th>
+                          <th className="py-1.5 pr-2">Z(40)</th>
+                          <th className="py-1.5 pr-2">N(30)</th>
+                          <th className="py-1.5 pr-2">S(20)</th>
+                          <th className="py-1.5 pr-2">R(10)</th>
+                          <th className="py-1.5">Score</th>
                         </tr>
                       </thead>
                       <tbody>
                         {realResult.tracks.map((t: any) => (
                           <tr key={t.track_id} className="border-b border-slate-800/60 hover:bg-slate-900/40">
-                            <td className="py-1.5 pr-3 font-mono text-sky-300">#{t.track_id}</td>
-                            <td className="py-1.5 pr-3 font-semibold text-slate-100">{t.object_class}</td>
-                            <td className="py-1.5 pr-3 text-slate-300">{t.location}</td>
-                            <td className="py-1.5 pr-3 font-mono text-slate-300">{t.first_seen_time}</td>
-                            <td className="py-1.5 pr-3 font-mono text-slate-300">{t.last_seen_time}</td>
-                            <td className="py-1.5 pr-3 font-mono text-slate-400">{t.first_frame_id}&rarr;{t.last_frame_id} ({t.frame_count})</td>
-                            <td className="py-1.5 pr-3 font-mono">{t.dwell_seconds}s</td>
-                            <td className="py-1.5 pr-3 font-mono">{t.score_parts.restricted_zone}</td>
-                            <td className="py-1.5 pr-3 font-mono">{t.score_parts.night}</td>
-                            <td className="py-1.5 pr-3 font-mono">{t.score_parts.long_stay}</td>
-                            <td className="py-1.5 pr-3 font-mono">{t.score_parts.repeat_visit}</td>
+                            <td className="py-1.5 pr-2 font-mono text-sky-300">#{t.track_id}</td>
+                            <td className="py-1.5 pr-2 font-semibold text-slate-100">{t.object_class}</td>
+                            <td className="py-1.5 pr-2 text-slate-300">{t.location}</td>
+                            <td className="py-1.5 pr-2 font-mono text-slate-300">{t.first_seen_time}</td>
+                            <td className="py-1.5 pr-2 font-mono text-slate-300">{t.last_seen_time}</td>
+                            <td className="py-1.5 pr-2 font-mono text-slate-400">{t.first_frame_id}&rarr;{t.last_frame_id}</td>
+                            <td className="py-1.5 pr-2 font-mono">{t.dwell_seconds}s</td>
+                            <td className="py-1.5 pr-2 font-mono">{t.score_parts.restricted_zone}</td>
+                            <td className="py-1.5 pr-2 font-mono">{t.score_parts.night}</td>
+                            <td className="py-1.5 pr-2 font-mono">{t.score_parts.long_stay}</td>
+                            <td className="py-1.5 pr-2 font-mono">{t.score_parts.repeat_visit}</td>
                             <td className={`py-1.5 font-mono font-bold ${t.alert_triggered ? "text-rose-400" : "text-emerald-300"}`}>
                               {t.score}/100
                             </td>
@@ -1277,10 +1286,120 @@ export default function App() {
                       </tbody>
                     </table>
                   </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* RIGHT 4 COLS: DETECTION STATISTICS, OBJECT TYPES DONUT, SUMMARY & ALERTS */}
+          <div className="lg:col-span-4 flex flex-col gap-3">
+            {/* Detection Statistics Card */}
+            <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-2.5">
+              <div className="font-semibold text-slate-200 flex items-center justify-between">
+                <span>Detection Statistics (This Upload)</span>
+                <span className="text-[10px] font-mono text-emerald-300">
+                  {realResult ? realResult.run_id : "NO VIDEO"}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded bg-[#060B16] border border-slate-800 p-2.5">
+                  <div className="text-[10px] text-slate-400">Frames Processed (~5 FPS)</div>
+                  <div className="text-lg font-bold text-sky-300">{realResult ? realResult.counts.frames_processed : 0}</div>
+                </div>
+                <div className="rounded bg-[#060B16] border border-slate-800 p-2.5">
+                  <div className="text-[10px] text-slate-400">Total Detections</div>
+                  <div className="text-lg font-bold text-slate-100">{realResult ? realResult.counts.total_detections : 0}</div>
+                </div>
+                <div className="rounded bg-[#060B16] border border-slate-800 p-2.5">
+                  <div className="text-[10px] text-slate-400">Unique Tracks</div>
+                  <div className="text-lg font-bold text-emerald-300">{realResult ? realResult.counts.unique_tracks : 0}</div>
+                </div>
+                <div className="rounded bg-[#060B16] border border-slate-800 p-2.5">
+                  <div className="text-[10px] text-slate-400">Alerts (&ge;70)</div>
+                  <div className="text-lg font-bold text-rose-400">{realResult ? realResult.counts.alerts : 0}</div>
+                </div>
+              </div>
+              {realResult && (
+                <div className="rounded bg-[#060B16] border border-slate-800 p-2.5 text-[11px] text-slate-300 leading-relaxed">
+                  {realResult.summary}
                 </div>
               )}
             </div>
-          )}
+
+            {/* Object Types Donut Card */}
+            <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-2">
+              <div className="font-semibold text-slate-200">Object Types (Unique Tracks)</div>
+              {!realResult || Object.keys(realResult.counts.unique_tracks_by_class || {}).length === 0 ? (
+                <div className="py-8 text-center text-slate-500">No tracked objects yet.</div>
+              ) : (
+                <div className="grid grid-cols-2 items-center gap-2">
+                  <div className="h-[140px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={Object.entries(realResult.counts.unique_tracks_by_class).map(([name, value]) => ({
+                            name,
+                            value,
+                          }))}
+                          dataKey="value"
+                          nameKey="name"
+                          innerRadius={34}
+                          outerRadius={56}
+                          paddingAngle={2}
+                        >
+                          {Object.entries(realResult.counts.unique_tracks_by_class).map((_, i) => (
+                            <Cell key={i} fill={DONUT_COLORS[i % DONUT_COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip contentStyle={{ backgroundColor: "#080E1C", borderColor: "#334155", fontSize: 11 }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="space-y-1.5">
+                    {Object.entries(realResult.counts.unique_tracks_by_class).map(([cls, cnt], i) => (
+                      <div key={cls} className="flex items-center justify-between text-[11px]">
+                        <span className="flex items-center gap-1.5 text-slate-200">
+                          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: DONUT_COLORS[i % DONUT_COLORS.length] }} />
+                          {cls}
+                        </span>
+                        <span className="font-mono font-semibold text-slate-100">{String(cnt)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Alerts Card */}
+            <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-2 flex-1 max-h-[340px] overflow-y-auto">
+              <div className="font-semibold text-rose-300 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <AlertTriangle size={13} /> Alerts (Score &ge; 70)
+                </span>
+                <span className="font-mono text-[10px]">{realResult ? realResult.alerts.length : 0}</span>
+              </div>
+              {!realResult ? (
+                <div className="py-6 text-center text-slate-500">Alerts appear here after video analysis.</div>
+              ) : realResult.alerts.length === 0 ? (
+                <div className="rounded bg-[#060B16] border border-slate-800 p-3 text-slate-400">
+                  No tracks reached 70/100.
+                </div>
+              ) : (
+                realResult.alerts.map((a: any) => (
+                  <div key={a.alert_id} className="rounded-lg bg-rose-950/25 border border-rose-500/40 p-2.5 space-y-1">
+                    <div className="flex items-center justify-between font-semibold text-rose-200">
+                      <span>{a.object_class.toUpperCase()} #{a.track_id} · {a.location}</span>
+                      <span className="font-mono text-rose-300">{a.score}/100</span>
+                    </div>
+                    <div className="text-[11px] text-slate-200">{a.reason}</div>
+                    <div className="text-[10px] font-mono text-slate-400">
+                      {a.first_frame_id} ({a.first_seen_time}) &rarr; {a.last_frame_id} ({a.last_seen_time})
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       ) : mainTab === "alerts" ? (
         <div className="flex-1 grid lg:grid-cols-12 gap-4 p-4 max-w-[1600px] w-full mx-auto">
