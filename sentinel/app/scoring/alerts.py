@@ -9,8 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from sentinel.app.config import OperatingScheduleConfig, get_zone_config
+from sentinel.app.config import OperatingScheduleConfig, ZoneId, get_zone_config
+from sentinel.app.intelligence.activity import classify_event_activity_and_story
 from sentinel.app.intelligence.policy import DEFAULT_DEPARTURE_ACTIVITIES, ObservationContext
+from sentinel.app.yaml_config import load_activity_policy_from_yaml
 from sentinel.app.schemas.common import AlertSeverity, ObjectCategory, ObservationQuality
 from sentinel.app.scoring.ecs import ECSResult
 from sentinel.app.scoring.policy import AlertRulePolicy, SeverityBand
@@ -67,11 +69,20 @@ class AlertRuleEngine:
         )
 
         cat_label = event.object_category.value if event.object_category else "unclassified"
+        act_policy = load_activity_policy_from_yaml()
+        assess = classify_event_activity_and_story(
+            event, observations, policy=act_policy, zone_cfg=zone_cfg
+        )
+        passing_by_suppressed = (
+            assess.activity == "passing_by" and not is_restricted_zone
+        )
         results: list[RuleEvaluation] = []
 
         # Rule A: High SPS activity in restricted zones
         a_hit = (
-            sps_result.severity_band == SeverityBand.HIGH and is_restricted_zone
+            not passing_by_suppressed
+            and sps_result.severity_band == SeverityBand.HIGH
+            and is_restricted_zone
         )
         results.append(
             RuleEvaluation(
@@ -119,7 +130,8 @@ class AlertRuleEngine:
                     visit_count += 1
 
         b_hit = (
-            any_restricted_hours
+            not passing_by_suppressed
+            and any_restricted_hours
             and non_wildlife
             and not is_uncertain_track
             and visit_count >= self.policy.repeat_min_visits
@@ -155,7 +167,8 @@ class AlertRuleEngine:
 
         # Rule C: Elevated SPS with sufficiently strong evidence
         c_hit = (
-            sps_result.sps >= self.policy.elevated_sps_threshold
+            not passing_by_suppressed
+            and sps_result.sps >= self.policy.elevated_sps_threshold
             and ecs_result.ecs >= self.policy.strong_ecs_threshold
         )
         results.append(
@@ -184,7 +197,8 @@ class AlertRuleEngine:
 
         # Rule D: High SPS but low ECS -> review-needed alert with explicit uncertainty
         d_hit = (
-            sps_result.sps >= self.policy.high_sps_threshold
+            not passing_by_suppressed
+            and sps_result.sps >= self.policy.high_sps_threshold
             and ecs_result.ecs < self.policy.low_ecs_threshold
         )
         results.append(
@@ -213,7 +227,8 @@ class AlertRuleEngine:
 
         # Rule E: Incomplete/conflicting evidence limitation record
         e_hit = (
-            ecs_result.ecs < self.policy.low_ecs_threshold
+            not passing_by_suppressed
+            and ecs_result.ecs < self.policy.low_ecs_threshold
             and (has_incomplete_or_conflicting or has_missing_telemetry)
         )
         results.append(
@@ -236,6 +251,60 @@ class AlertRuleEngine:
                 recommended_action=(
                     "Acknowledge evidence limitation; request clearer capture or telemetry check if relevant."
                     if e_hit
+                    else None
+                ),
+            )
+        )
+
+        # Rule F: Loitering or wandering near a restricted gate/zone during restricted hours
+        f_hit = (
+            not passing_by_suppressed
+            and non_wildlife
+            and any_restricted_hours
+            and (is_restricted_zone or event.zone == ZoneId.MAIN_GATE)
+            and assess.activity in {"loitering", "wandering"}
+        )
+        results.append(
+            RuleEvaluation(
+                rule_id="RULE_F_RESTRICTED_LOITERING_WANDERING",
+                triggered=f_hit,
+                reason=(
+                    f"Detected {assess.activity} at {zone_cfg.display_name} during restricted hours "
+                    f"(dwell={int(round(assess.dwell_seconds))}s, dir_changes={assess.direction_changes})."
+                    if f_hit
+                    else "Condition not met (requires loitering or wandering near restricted gate during restricted hours)."
+                ),
+                severity=AlertSeverity.HIGH if f_hit else None,
+                title=assess.story if f_hit else None,
+                recommended_action=(
+                    "Review supporting frames and verify loitering/wandering activity near restricted gate."
+                    if f_hit
+                    else None
+                ),
+            )
+        )
+
+        # Rule G: Confirmed entry into a restricted zone
+        g_hit = (
+            not passing_by_suppressed
+            and non_wildlife
+            and is_restricted_zone
+            and assess.activity == "restricted_zone_entry"
+        )
+        results.append(
+            RuleEvaluation(
+                rule_id="RULE_G_RESTRICTED_ZONE_ENTRY",
+                triggered=g_hit,
+                reason=(
+                    f"Non-wildlife entry detected inside restricted zone '{zone_cfg.display_name}'."
+                    if g_hit
+                    else "Condition not met (requires restricted-zone entry)."
+                ),
+                severity=AlertSeverity.HIGH if g_hit else None,
+                title=assess.story if g_hit else None,
+                recommended_action=(
+                    "Verify authorized access for restricted zone entry using supporting frames."
+                    if g_hit
                     else None
                 ),
             )

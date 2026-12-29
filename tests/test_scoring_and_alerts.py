@@ -239,7 +239,7 @@ def test_full_dataset_scoring_idempotency_and_deduplication(
 
     assert first.events_scored == 118
     assert first.evidence_bundles_saved == 118
-    assert first.rule_evaluations_recorded == 118 * 5
+    assert first.rule_evaluations_recorded == 118 * 7
     assert first.alerts_created >= 1
     assert first.alerts_deduplicated_updated == 0
 

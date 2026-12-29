@@ -54,8 +54,8 @@ def test_dashboard_kpis_alerts_events_and_frames_integration(
     assert kpis["total_events"] == 118
     assert kpis["active_events"] == 116
     assert kpis["resolved_events"] == 2
-    assert kpis["total_alerts"] == 12
-    assert kpis["high_severity_alerts"] == 0
+    assert kpis["total_alerts"] == 22
+    assert kpis["high_severity_alerts"] == 13
     assert kpis["review_required_events"] >= 6
 
     # Zone filter
@@ -75,7 +75,7 @@ def test_dashboard_kpis_alerts_events_and_frames_integration(
 
     # Alert detail & evidence bundle
     alerts = svc.list_alerts()
-    assert len(alerts) == 12
+    assert len(alerts) == 22
     detail = svc.get_alert_detail(alerts[0]["alert_id"])
     assert detail is not None
     assert detail["evidence_bundle"] is not None

@@ -50,6 +50,17 @@ class ZoneConfig(BaseModel):
     )
 
 
+class ActivityPolicy(BaseModel):
+    """Configurable thresholds for per-track activity classification."""
+
+    loitering_min_dwell_seconds: float = Field(default=10.0, ge=1.0, le=3600.0)
+    passing_by_max_dwell_seconds: float = Field(default=5.0, ge=0.5, le=300.0)
+    stationary_max_displacement_px: float = Field(default=18.0, ge=0.0, le=500.0)
+    wandering_min_direction_changes: int = Field(default=2, ge=1, le=50)
+    wandering_min_step_px: float = Field(default=4.0, ge=0.5, le=200.0)
+    repeat_absence_gap_seconds: float = Field(default=5.0, ge=1.0, le=3600.0)
+
+
 class OperatingScheduleConfig(BaseModel):
     """Site operating and restricted hours configuration (UTC by default)."""
 

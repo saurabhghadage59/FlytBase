@@ -202,6 +202,12 @@ export default function App() {
     setError(null);
     setLiveFrames([]);
     setVlmNotes({});
+    setFrames([]);
+    setObservations([]);
+    setAlerts([]);
+    setSelectedAlert(null);
+    setSelectedFrameId(null);
+    setOverview(null);
     try {
       let sourceKind: "sample" | "uploaded" = "sample";
       let sourceName = chosenSample;

@@ -44,6 +44,10 @@ class VLMFrameDescription(BaseModel):
         default="unclear",
         description="Brief factual observed activity (e.g., walking, parked, unknown).",
     )
+    current_action: str = Field(
+        default="unknown",
+        description="Current observed action of the person or vehicle; 'unknown' if unclear.",
+    )
     make_or_model: str = Field(
         default="unknown",
         description="Always 'unknown' unless unmistakably legible.",
@@ -140,11 +144,13 @@ class CachedVLMClient:
 
         encoded = base64.b64encode(path.read_bytes()).decode("ascii")
         prompt = (
-            "Return ONLY a JSON object with keys: colour (string or null), "
-            "vehicle_type (string or null), activity (short string), "
-            "make_or_model (MUST be 'unknown' unless unmistakably legible), "
+            "Return ONLY a JSON object with keys: colour (string or 'unknown' if unclear), "
+            "vehicle_type (object or vehicle type string, or 'unknown' if unclear), "
+            "make_or_model (visible make/model ONLY if clearly legible, else 'unknown'), "
+            "current_action (brief factual action such as walking, standing, driving, parked, or 'unknown'), "
+            "activity (same brief action string), "
             "one_line_observation (one concise sentence), notes (short string). "
-            "Never guess make, model, license plate, or personal identity."
+            "Do NOT use face recognition and NEVER guess make, model, license plate, or personal identity."
         )
         try:
             resp = requests.post(

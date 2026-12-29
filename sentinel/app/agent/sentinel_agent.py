@@ -72,13 +72,24 @@ class AgentAnswer(BaseModel):
 
 
 def summarize_video_one_sentence(service: DashboardQueryService) -> str:
-    """Return a single factual sentence summarizing the active video run."""
+    """Return a factual summary built strictly from logged events in SQLite."""
     vkpis = service.get_video_summary_kpis()
     kpis = service.get_kpis()
+    events = service.list_events()
+    if events:
+        stories = [str(e.get("summary") or "").strip() for e in events[:3] if e.get("summary")]
+        extra = f" (+{len(events) - 3} more event(s))" if len(events) > 3 else ""
+        story_text = " ".join(stories) + extra
+        frame_cnt = vkpis["frames_processed"] if vkpis["has_video_data"] else kpis["total_frames"]
+        frame_label = "sampled frame(s)" if vkpis["has_video_data"] else "simulated frame(s)"
+        return (
+            f"Logged {kpis['total_events']} event(s) and {kpis['total_alerts']} alert(s) "
+            f"across {frame_cnt} {frame_label}: {story_text}"
+        )
     if not vkpis["has_video_data"]:
         return (
             f"No real video run is loaded in this database; {kpis['total_frames']} "
-            f"simulated frame(s) produced {kpis['total_events']} event(s) and "
+            f"frame(s) produced {kpis['total_events']} event(s) and "
             f"{kpis['total_alerts']} alert(s)."
         )
     parts = [f"{cnt} {cls}" for cls, cnt in vkpis["class_counts"].items()]

@@ -10,10 +10,12 @@ from typing import Any
 from pydantic import BaseModel
 
 from sentinel.app.config import OperatingScheduleConfig
+from sentinel.app.intelligence.activity import classify_event_activity_and_story
 from sentinel.app.intelligence.correlation import (
     TemporalCorrelationEngine,
     extract_explicit_attributes,
 )
+from sentinel.app.yaml_config import load_activity_policy_from_yaml
 from sentinel.app.intelligence.lifecycle import EventLifecycleManager
 from sentinel.app.intelligence.policy import (
     CorrelationPolicy,
@@ -358,6 +360,38 @@ class EventMemoryService:
                         report.observations_uncertain_split += 1
                     else:
                         report.observations_created_new += 1
+
+            # Compute per-track activity classification and human-readable story
+            touched_ids = created_event_ids | updated_event_ids
+            if touched_ids:
+                act_policy = load_activity_policy_from_yaml()
+                for eid in sorted(touched_ids):
+                    ev = EventRepository.get_by_id(conn, eid)
+                    if ev is None:
+                        continue
+                    obs_rows = conn.execute(
+                        """
+                        SELECT o.*, f.description AS frame_description, f.metadata_json AS frame_metadata_json,
+                               o.timestamp AS obs_timestamp, o.metadata_json AS obs_metadata_json
+                        FROM observations o
+                        JOIN event_observations eo ON eo.observation_id = o.observation_id
+                        LEFT JOIN frames f ON f.frame_id = o.frame_id
+                        WHERE eo.event_id = ?
+                        ORDER BY o.timestamp ASC, o.observation_id ASC;
+                        """,
+                        (eid,),
+                    ).fetchall()
+                    obs_ctxs = [_row_to_context(dict(r)) for r in obs_rows]
+                    assess = classify_event_activity_and_story(ev, obs_ctxs, policy=act_policy)
+                    ev.metadata["classified_activity"] = assess.activity
+                    ev.metadata["dwell_time_seconds"] = assess.dwell_seconds
+                    ev.metadata["visit_count"] = assess.visit_count
+                    ev.metadata["direction_changes"] = assess.direction_changes
+                    ev.metadata["appearance_match_label"] = assess.appearance_match_label
+                    ev.metadata["event_story"] = assess.story
+                    ev.summary = assess.story
+                    ev.activity_summary = assess.activity
+                    EventRepository.update(conn, ev)
 
             # Optional archival pass for resolved events
             if archive_reference_time is not None:

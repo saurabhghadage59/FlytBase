@@ -85,3 +85,17 @@ rules:
   RULE_E_INCOMPLETE_EVIDENCE_LIMITATION:
     severity: INFO
     description: Low ECS (< 0.50) with incomplete/conflicting evidence or missing telemetry.
+  RULE_F_RESTRICTED_LOITERING_WANDERING:
+    severity: HIGH
+    description: Loitering or wandering near a restricted gate/zone during restricted hours.
+  RULE_G_RESTRICTED_ZONE_ENTRY:
+    severity: HIGH
+    description: Confirmed non-wildlife entry into a restricted zone.
+
+activities:
+  loitering_min_dwell_seconds: 10.0
+  passing_by_max_dwell_seconds: 5.0
+  stationary_max_displacement_px: 18.0
+  wandering_min_direction_changes: 2
+  wandering_min_step_px: 4.0
+  repeat_absence_gap_seconds: 5.0

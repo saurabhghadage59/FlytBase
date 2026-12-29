@@ -236,6 +236,11 @@ class ScoringAndAlertService:
                     combined_reason = " | ".join(
                         f"[{r.rule_id}] {r.reason}" for r in triggered_rules
                     )
+                    alert_title = (
+                        event.metadata.get("event_story")
+                        or primary.title
+                        or primary.rule_id
+                    )
                     alert_meta = json.dumps(
                         {
                             "observation_ids": bundle.observation_ids,
@@ -244,6 +249,9 @@ class ScoringAndAlertService:
                             "identity_disclaimer": bundle.identity_disclaimer,
                             "triggered_rules": fired_ids,
                             "rule_reasons": {r.rule_id: r.reason for r in triggered_rules},
+                            "event_story": event.metadata.get("event_story") or event.summary,
+                            "classified_activity": event.metadata.get("classified_activity"),
+                            "appearance_match_label": event.metadata.get("appearance_match_label"),
                         },
                         sort_keys=True,
                     )
@@ -287,7 +295,7 @@ class ScoringAndAlertService:
                             """,
                             (
                                 primary.severity.value,
-                                primary.title or primary.rule_id,
+                                alert_title,
                                 combined_reason,
                                 json.dumps(bundle.frame_ids),
                                 alert_meta,

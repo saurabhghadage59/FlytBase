@@ -64,6 +64,14 @@ ACTIVITY_GROUPS: dict[str, str] = {
     "conflicting_direction": "ambiguous",
     "unverified_shadow": "ambiguous",
     "ambiguous_motion": "ambiguous",
+    "entry": "transit",
+    "exit": "departure",
+    "passing_by": "transit",
+    "stationary": "stationary",
+    "loitering": "restricted_presence",
+    "wandering": "restricted_presence",
+    "restricted_zone_entry": "restricted_presence",
+    "repeat_visit": "restricted_presence",
 }
 
 # Compatible activity group transitions (e.g., restricted_presence -> departure)

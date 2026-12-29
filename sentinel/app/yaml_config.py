@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from sentinel.app.config import PROJECT_ROOT, ZONE_REGISTRY, ZoneConfig, ZoneId
+from sentinel.app.config import PROJECT_ROOT, ZONE_REGISTRY, ActivityPolicy, ZoneConfig, ZoneId
 
 DEFAULT_ZONES_YAML_PATH: Path = PROJECT_ROOT / "config" / "zones.yaml"
 
@@ -100,3 +100,12 @@ def assign_zone_from_bbox_bottom_center(
         return default_zone, (bx, by)
     best = max(matches, key=lambda c: (c.sensitivity, c.zone_id.value))
     return best.zone_id, (bx, by)
+
+
+def load_activity_policy_from_yaml(path: Path | str = DEFAULT_ZONES_YAML_PATH) -> ActivityPolicy:
+    """Load configurable activity classification thresholds from ``config/zones.yaml``."""
+    raw = load_yaml_policy(path)
+    act = raw.get("activities")
+    if not isinstance(act, dict):
+        return ActivityPolicy()
+    return ActivityPolicy.model_validate(act)
