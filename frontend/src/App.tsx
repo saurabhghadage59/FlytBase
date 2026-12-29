@@ -1262,6 +1262,45 @@ export default function App() {
               );
             });
 
+            const ruleLabel = (code: string) => {
+              const map: Record<string, string> = {
+                A: "Night Person",
+                B: "Gate / Restricted",
+                C: "Person Near Vehicle",
+                D: "Group Running",
+                E: "Repeat Vehicle",
+              };
+              return map[code] ? `Rule ${code} · ${map[code]}` : `Rule ${code}`;
+            };
+
+            const formatColours = (raw: string) => {
+              const parts = String(raw || "")
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean);
+              if (parts.length === 0) return "unclear";
+              const known = Array.from(
+                new Set(parts.filter((p) => p.toLowerCase() !== "unclear" && p.toLowerCase() !== "unknown"))
+              );
+              const unclearCount = parts.filter((p) => p.toLowerCase() === "unclear" || p.toLowerCase() === "unknown").length;
+              if (known.length === 0) return "unclear";
+              return unclearCount > 0 ? `${known.join(", ")} (+${unclearCount} unclear)` : known.join(", ");
+            };
+
+            const formatObjectIds = (raw: string, maxShow = 4) => {
+              const s = String(raw || "");
+              const match = s.match(/^(.*?)\s*(\([^)]+\))$/);
+              const idsPart = match ? match[1] : s;
+              const suffix = match ? ` ${match[2]}` : "";
+              const ids = idsPart.split(",").map((x) => x.trim()).filter(Boolean);
+              if (ids.length <= maxShow) return { short: s, full: s, count: ids.length };
+              return {
+                short: `${ids.slice(0, maxShow).join(", ")} +${ids.length - maxShow} more${suffix}`,
+                full: s,
+                count: ids.length,
+              };
+            };
+
             return (
               <div className="space-y-4">
                 <h2 className="text-sm font-bold text-slate-100 uppercase tracking-wider border-b border-slate-800 pb-2">
@@ -1307,125 +1346,260 @@ export default function App() {
                 </div>
 
                 {/* 2. ALERT CARDS (HIGHEST SPS FIRST) */}
-                <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-4 space-y-3">
-                  <div className="text-xs font-semibold text-rose-300">
-                    2. Alert Cards ({combinedAlerts.length})
+                <div className="rounded-xl border border-slate-800 bg-[#0A1120] p-4 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-rose-300">
+                      2. Alert Cards ({combinedAlerts.length})
+                    </div>
+                    {combinedAlerts.length > 0 && (
+                      <span className="text-[11px] text-slate-400">
+                        Click any alert card to jump video to event start
+                      </span>
+                    )}
                   </div>
                   {combinedAlerts.length === 0 ? (
-                    <div className="rounded bg-[#060B16] border border-slate-800 p-3 text-slate-400">
-                      No alerts
+                    <div className="rounded-lg bg-[#060B16] border border-slate-800 p-4 text-xs text-slate-400">
+                      No alerts raised for this video.
                     </div>
                   ) : (
-                    <div className="grid md:grid-cols-2 gap-3">
-                      {combinedAlerts.map((al) => (
-                        <div
-                          key={al.id}
-                          onClick={() => jumpRealVideoTo(al.time_seconds)}
-                          className="cursor-pointer rounded-lg border border-slate-700 hover:border-sky-500/60 bg-[#060B16] p-3 space-y-2 transition"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${al.severity === "high" ? "bg-rose-500/20 text-rose-300" : al.severity === "medium" ? "bg-amber-500/20 text-amber-300" : "bg-slate-700 text-slate-200"}`}>
-                              {al.severity}
-                            </span>
-                            <span className="font-mono text-[10px] text-slate-400">{al.rule} · {al.timeRange}</span>
-                            {al.needs_review && (
-                              <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono text-[10px]">
-                                needs review
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex gap-3 items-start">
-                            {al.snapshot && (
-                              <img src={al.snapshot} alt={al.objectId} className="w-24 h-16 object-cover rounded border border-slate-700 shrink-0" />
-                            )}
-                            <div className="space-y-1 text-[11px]">
-                              <div className="font-semibold text-slate-100">
-                                Object {al.objectId} · Colour: {al.colour}
+                    <div className={`grid gap-4 ${combinedAlerts.length > 1 ? "lg:grid-cols-2" : "grid-cols-1"}`}>
+                      {combinedAlerts.map((al) => {
+                        const objInfo = formatObjectIds(al.objectId, 4);
+                        const colourSummary = formatColours(al.colour);
+                        const spsPct = Math.min(100, Math.max(0, Math.round(al.sps * 100)));
+                        const ecsPct = Math.min(100, Math.max(0, Math.round(al.ecs * 100)));
+                        return (
+                          <div
+                            key={al.id}
+                            onClick={() => jumpRealVideoTo(al.time_seconds)}
+                            className="cursor-pointer rounded-xl border border-slate-700/80 hover:border-sky-500/70 bg-[#060B16] p-4 space-y-3.5 transition shadow-sm"
+                          >
+                            {/* Top Meta Row */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wide ${
+                                  al.severity === "high"
+                                    ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                                    : al.severity === "medium"
+                                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                                    : "bg-slate-700/70 text-slate-200 border border-slate-600/60"
+                                }`}>
+                                  {al.severity}
+                                </span>
+                                <span className="px-2.5 py-0.5 rounded-md bg-slate-800/80 text-slate-200 text-[11px] font-medium">
+                                  {ruleLabel(al.rule)}
+                                </span>
+                                <span className="font-mono text-[11px] text-slate-400">
+                                  {al.timeRange}
+                                </span>
                               </div>
-                              <div className="text-slate-300">{al.description}</div>
-                              <div className="text-sky-300">
-                                <strong>Recommended action:</strong> {al.recommended_action}
+                              {al.needs_review && (
+                                <span className="px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[11px] font-medium">
+                                  Needs Review
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Body: Snapshot + Summary */}
+                            <div className="flex flex-col sm:flex-row gap-4 items-start">
+                              {al.snapshot && (
+                                <div className="relative shrink-0 group">
+                                  <img
+                                    src={al.snapshot}
+                                    alt={objInfo.short}
+                                    className="w-40 h-24 object-cover rounded-lg border border-slate-700 group-hover:border-sky-400 transition"
+                                  />
+                                  <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/75 text-[9px] text-slate-200 font-mono">
+                                    Jump ▶
+                                  </span>
+                                </div>
+                              )}
+                              <div className="flex-1 space-y-2 text-xs min-w-0">
+                                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                                  <span className="font-semibold text-slate-100 text-sm" title={objInfo.full}>
+                                    {objInfo.short}
+                                  </span>
+                                  <span className="text-[11px] text-slate-400">
+                                    Colours: <span className="text-slate-300">{colourSummary}</span>
+                                  </span>
+                                </div>
+                                <p className="text-slate-200 leading-relaxed">
+                                  {al.description}
+                                </p>
+                                <div className="rounded-md bg-sky-500/10 border border-sky-500/20 px-3 py-1.5 text-[11px] text-sky-200">
+                                  <strong className="text-sky-300">Recommended action:</strong> {al.recommended_action}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                          <div className="flex items-center gap-3 font-mono text-[11px] text-slate-300">
-                            <span>SPS: <strong className="text-orange-300">{al.sps.toFixed(2)}</strong></span>
-                            <span>ECS: <strong className="text-sky-300">{al.ecs.toFixed(2)}</strong></span>
-                          </div>
-                          <details onClick={(e) => e.stopPropagation()} className="text-[10px] text-slate-400">
-                            <summary className="cursor-pointer text-slate-300 hover:text-sky-300">
-                              Score terms (click to expand)
-                            </summary>
-                            <div className="mt-1.5 grid grid-cols-2 gap-2 font-mono bg-[#0A1120] p-2 rounded border border-slate-800">
-                              <div>
-                                SPS: {["P", "Z", "T", "R", "M"].map((k) => {
-                                  const t = al.sps_terms?.[k];
-                                  return t && typeof t === "object" ? `${k}=${t.value}(+${t.contribution})` : `${k}=${t ?? 0}`;
-                                }).join(" ")}
+
+                            {/* Score Bars */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                              <div className="rounded-lg bg-[#0A1120] border border-slate-800/80 px-3 py-2 space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="text-slate-400">Security Pressure (SPS)</span>
+                                  <span className="font-mono font-bold text-orange-300">{al.sps.toFixed(2)}</span>
+                                </div>
+                                <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                                  <div className="h-full rounded-full bg-orange-400" style={{ width: `${spsPct}%` }} />
+                                </div>
                               </div>
-                              <div>
-                                ECS: {["V", "C", "T", "Q"].map((k) => {
-                                  const t = al.ecs_terms?.[k];
-                                  return t && typeof t === "object" ? `${k}=${t.value}(+${t.contribution})` : `${k}=${t ?? 0}`;
-                                }).join(" ")}
+                              <div className="rounded-lg bg-[#0A1120] border border-slate-800/80 px-3 py-2 space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="text-slate-400">Evidence Confidence (ECS)</span>
+                                  <span className="font-mono font-bold text-sky-300">{al.ecs.toFixed(2)}</span>
+                                </div>
+                                <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                                  <div className="h-full rounded-full bg-sky-400" style={{ width: `${ecsPct}%` }} />
+                                </div>
                               </div>
                             </div>
-                          </details>
-                        </div>
-                      ))}
+
+                            {/* Collapsible Score Breakdown */}
+                            <details onClick={(e) => e.stopPropagation()} className="text-[11px] text-slate-400">
+                              <summary className="cursor-pointer text-slate-300 hover:text-sky-300 select-none">
+                                View score breakdown &amp; all track IDs
+                              </summary>
+                              <div className="mt-2 space-y-2 rounded-lg bg-[#0A1120] p-3 border border-slate-800">
+                                {objInfo.count > 4 && (
+                                  <div className="text-[11px] text-slate-300">
+                                    <span className="text-slate-400">All tracks:</span>{" "}
+                                    <span className="font-mono">{objInfo.full}</span>
+                                  </div>
+                                )}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-[11px]">
+                                  <div>
+                                    <div className="text-[10px] uppercase text-orange-300/90 mb-1">SPS Terms</div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {["P", "Z", "T", "R", "M"].map((k) => {
+                                        const t = al.sps_terms?.[k];
+                                        const label = t && typeof t === "object" ? `${k}: ${t.value} (+${t.contribution})` : `${k}: ${t ?? 0}`;
+                                        return (
+                                          <span key={k} className="px-2 py-0.5 rounded bg-[#060B16] border border-slate-800 text-slate-200">
+                                            {label}
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[10px] uppercase text-sky-300/90 mb-1">ECS Terms</div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {["V", "C", "T", "Q"].map((k) => {
+                                        const t = al.ecs_terms?.[k];
+                                        const label = t && typeof t === "object" ? `${k}: ${t.value} (+${t.contribution})` : `${k}: ${t ?? 0}`;
+                                        return (
+                                          <span key={k} className="px-2 py-0.5 rounded bg-[#060B16] border border-slate-800 text-slate-200">
+                                            {label}
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            </details>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 
-                  {realResult.decision_report && (
-                    <div className="rounded bg-[#060B16] border border-slate-800 p-3 space-y-2 text-[11px]">
-                      <div className="font-semibold text-slate-200">
-                        Alert Decision Report — {realResult.decision_report.headline}
-                      </div>
-                      <ul className="list-disc pl-4 space-y-0.5 text-slate-300">
-                        {(realResult.decision_report.sentences || []).map((s: string, i: number) => (
-                          <li key={i}>{s}</li>
-                        ))}
-                      </ul>
-                      {(realResult.key_moment_vlm?.log_sentences?.length ?? 0) > 0 && (
-                        <div className="text-sky-300">
-                          <strong>AI description:</strong> {realResult.key_moment_vlm.log_sentences.join("; ")}
+                  {realResult.decision_report && (() => {
+                    const dr = realResult.decision_report;
+                    const alertRaised = String(dr.headline || "").toLowerCase().includes("alert raised");
+                    const vlmSentences: string[] = Array.from(
+                      new Set(
+                        (realResult.key_moment_vlm?.log_sentences || []).map((s: string) =>
+                          String(s).replace(/,\s*\d{2}:\d{2}(\.\d+)?$/, "").trim()
+                        )
+                      )
+                    );
+                    return (
+                      <div className="rounded-xl bg-[#060B16] border border-slate-800 p-4 space-y-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-slate-100">Alert Decision Report</span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
+                              alertRaised
+                                ? "bg-rose-500/20 text-rose-300 border border-rose-500/30"
+                                : "bg-slate-800 text-slate-300 border border-slate-700"
+                            }`}>
+                              {dr.headline}
+                            </span>
+                          </div>
                         </div>
-                      )}
-                      <details className="text-[10px] text-slate-400">
-                        <summary className="cursor-pointer text-slate-300 hover:text-sky-300">
-                          Per-rule evaluations (click to expand)
-                        </summary>
-                        <div className="mt-1.5 overflow-x-auto">
-                          <table className="w-full text-left border-collapse">
-                            <thead>
-                              <tr className="border-b border-slate-800 text-slate-400">
-                                <th className="py-1 pr-2">Rule</th>
-                                <th className="py-1 pr-2">Status</th>
-                                <th className="py-1 pr-2">Required</th>
-                                <th className="py-1 pr-2">Actual</th>
-                                <th className="py-1 pr-2">Object</th>
-                                <th className="py-1 pr-2">Time</th>
-                                <th className="py-1">SPS / ECS</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {(realResult.decision_report.rule_evaluations || []).map((re: any) => (
-                                <tr key={re.rule} className="border-b border-slate-800/50">
-                                  <td className="py-1 pr-2 font-mono">{re.rule}</td>
-                                  <td className={`py-1 pr-2 font-mono ${re.status === "passed" ? "text-rose-300" : re.status === "not checked" ? "text-amber-300" : "text-slate-400"}`}>{re.status}</td>
-                                  <td className="py-1 pr-2">{re.required_value}</td>
-                                  <td className="py-1 pr-2">{re.actual_value}</td>
-                                  <td className="py-1 pr-2 font-mono">{re.object_id}</td>
-                                  <td className="py-1 pr-2 font-mono">{re.time}</td>
-                                  <td className="py-1 font-mono">{re.sps} / {re.ecs}</td>
+
+                        <ul className="space-y-1.5 text-slate-200">
+                          {(dr.sentences || []).map((s: string, i: number) => (
+                            <li key={i} className="flex items-start gap-2">
+                              <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-sky-400 shrink-0" />
+                              <span className="leading-relaxed">{s}</span>
+                            </li>
+                          ))}
+                        </ul>
+
+                        {vlmSentences.length > 0 && (
+                          <div className="rounded-lg bg-[#0A1120] border border-slate-800 px-3 py-2 text-[11px] text-sky-200">
+                            <strong className="text-sky-300">AI description:</strong> {vlmSentences.join("; ")}
+                          </div>
+                        )}
+
+                        <details className="text-[11px] text-slate-400">
+                          <summary className="cursor-pointer text-slate-300 hover:text-sky-300 select-none">
+                            Per-rule evaluations (click to expand)
+                          </summary>
+                          <div className="mt-2 overflow-x-auto rounded-lg border border-slate-800 bg-[#0A1120]">
+                            <table className="w-full text-left border-collapse text-[11px]">
+                              <thead>
+                                <tr className="border-b border-slate-800 text-slate-400 bg-[#080E1C]">
+                                  <th className="py-2 px-3">Rule</th>
+                                  <th className="py-2 px-3">Status</th>
+                                  <th className="py-2 px-3">Required</th>
+                                  <th className="py-2 px-3">Observed</th>
+                                  <th className="py-2 px-3">Object</th>
+                                  <th className="py-2 px-3">Time</th>
+                                  <th className="py-2 px-3 text-right">SPS / ECS</th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </details>
-                    </div>
-                  )}
+                              </thead>
+                              <tbody>
+                                {(dr.rule_evaluations || []).map((re: any) => {
+                                  const objShort = formatObjectIds(String(re.object_id || "none"), 3);
+                                  const spsVal = Number(re.sps ?? 0);
+                                  const ecsVal = Number(re.ecs ?? 0);
+                                  const scoreText = spsVal === 0 && ecsVal === 0 ? "—" : `${spsVal.toFixed(2)} / ${ecsVal.toFixed(2)}`;
+                                  return (
+                                    <tr key={re.rule} className="border-b border-slate-800/50 last:border-b-0 hover:bg-slate-800/20">
+                                      <td className="py-2 px-3 font-medium text-slate-200 whitespace-nowrap">
+                                        {ruleLabel(re.rule)}
+                                      </td>
+                                      <td className="py-2 px-3 whitespace-nowrap">
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
+                                          re.status === "passed"
+                                            ? "bg-rose-500/20 text-rose-300 border border-rose-500/30"
+                                            : re.status === "not checked"
+                                            ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                                            : "bg-slate-800 text-slate-400"
+                                        }`}>
+                                          {re.status}
+                                        </span>
+                                      </td>
+                                      <td className="py-2 px-3 text-slate-300 whitespace-nowrap">{re.required_value}</td>
+                                      <td className="py-2 px-3 text-slate-200">{re.actual_value}</td>
+                                      <td className="py-2 px-3 font-mono text-slate-300 whitespace-nowrap" title={objShort.full}>
+                                        {objShort.short}
+                                      </td>
+                                      <td className="py-2 px-3 font-mono text-slate-300 whitespace-nowrap">{re.time}</td>
+                                      <td className="py-2 px-3 font-mono text-slate-200 text-right whitespace-nowrap">{scoreText}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </details>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* 3. DETECTED OBJECTS */}
