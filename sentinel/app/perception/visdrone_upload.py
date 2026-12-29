@@ -42,6 +42,12 @@ from sentinel.app.perception.key_moment_vlm import (
     compute_track_speed_px_s,
     evaluate_key_moment_alerts,
 )
+from sentinel.app.perception.upload_alerts import (
+    compute_ecs,
+    compute_sps,
+    evaluate_upload_alerts,
+    load_upload_alert_config,
+)
 
 logger = logging.getLogger("sentinel.perception.visdrone_upload")
 
@@ -488,6 +494,7 @@ class _TrackAccumulator:
     best_frame_id: str = ""
     best_conf: float = -1.0
     best_frame_bgr: np.ndarray | None = None
+    score_history: list[dict[str, Any]] = field(default_factory=list)
     max_conf: float = 0.0
 
 
@@ -649,6 +656,11 @@ def analyze_uploaded_drone_video(
     clean_location = location.strip() if location and location.strip() else "unknown"
     clean_start_time = _validate_hhmm(start_time_hhmm)
     clean_altitude = altitude.strip() if altitude and altitude.strip() else "unknown"
+    alert_cfg_v2 = load_upload_alert_config()
+    supplied_tel_cnt = sum(
+        1 for val in (clean_start_time, location.strip() if location else "", altitude.strip() if altitude else "") if val
+    )
+    tel_share_v2 = supplied_tel_cnt / 3.0
 
     model_file = Path(cfg.model_path)
     if not model_file.is_absolute():
@@ -768,6 +780,29 @@ def analyze_uploaded_drone_video(
                         acc.confs.append(conf_val)
                         acc.box_heights.append(max(0.0, y2 - y1))
                         acc.max_conf = max(acc.max_conf, conf_val)
+
+                        # Compute per-frame SPS/ECS and save score history
+                        cur_dur = max(0.0, acc.last_sec - acc.first_sec)
+                        _, cur_mov, cur_wand = classify_track_movement(acc.positions)
+                        f_sps, _ = compute_sps(
+                            duration_s=cur_dur,
+                            location=clean_location,
+                            time_hhmm=clean_start_time,
+                            visits=1,
+                            is_running_or_wandering=(cur_mov in {"running", "wandering"} or cur_wand),
+                            cfg=alert_cfg_v2,
+                        )
+                        maj_cnt = acc.class_votes.most_common(1)[0][1]
+                        f_ecs, _ = compute_ecs(
+                            mean_conf=sum(acc.confs) / len(acc.confs),
+                            majority_class_share=maj_cnt / max(1, sum(acc.class_votes.values())),
+                            telemetry_share=tel_share_v2,
+                            mean_box_height_px=sum(acc.box_heights) / len(acc.box_heights),
+                            cfg=alert_cfg_v2,
+                        )
+                        acc.score_history.append(
+                            {"frame_id": frame_id, "time": _fmt_rel_seconds(rel_sec), "sps": f_sps, "ecs": f_ecs}
+                        )
 
                         # Save up to 4 evenly-spaced crops per track (avoiding duplicate consecutive crops)
                         if len(acc.crops) < 4:
@@ -1071,6 +1106,9 @@ def analyze_uploaded_drone_video(
         speed_px_s, movement_lbl, is_wandering = classify_track_movement(acc.positions)
         mean_conf = round(sum(acc.confs) / len(acc.confs), 3) if acc.confs else 0.0
         max_h = max(acc.box_heights) if acc.box_heights else 0.0
+        mean_h = round(sum(acc.box_heights) / len(acc.box_heights), 1) if acc.box_heights else 0.0
+        total_votes = max(1, sum(acc.class_votes.values()))
+        maj_share = round(acc.class_votes.most_common(1)[0][1] / total_votes, 3)
 
         snap_path = snap_dir / f"track_{tid_key}.jpg"
         if acc.best_frame_bgr is not None:
@@ -1094,9 +1132,15 @@ def analyze_uploaded_drone_video(
                 "nearby": sorted(acc.nearby_map.values()),
                 "location": clean_location,
                 "altitude": clean_altitude,
+                "start_time": clean_start_time or "unknown",
                 "mean_confidence": mean_conf,
+                "majority_class_share": maj_share,
+                "mean_box_height": mean_h,
                 "max_box_height": round(max_h, 1),
                 "frame_count": len(acc.frame_ids),
+                "frame_ids": list(acc.frame_ids),
+                "score_history": acc.score_history,
+                "vlm_activity": "unclear",
                 "best_frame": acc.best_frame_id,
                 "best_frame_path": str(snap_path) if snap_path.is_file() else None,
                 "best_frame_url": f"/api/upload-runs/{run_id}/track-snapshot/{tid_key}"
@@ -1128,6 +1172,7 @@ def analyze_uploaded_drone_video(
             rec["colour"] = vlm_out["colour"]
             rec["description"] = vlm_out["description"]
             rec["vlm_status"] = vlm_out["vlm_status"]
+            rec["vlm_activity"] = vlm_out["activity"]
             if vlm_out["activity"] != "unclear":
                 rec["activity"] = f"{rec['movement']} ({vlm_out['activity']})"
             if "429" in vlm_out.get("description", "") or vlm_out["vlm_status"] == "rate_limited":
@@ -1140,73 +1185,23 @@ def analyze_uploaded_drone_video(
 
     for t in track_logs:
         t["video_id"] = resolved_video_id
-    for a in alerts:
-        a["video_id"] = resolved_video_id
 
-    # Enrich alerts with SPS / ECS terms (0-1) & sort highest SPS first
     act_by_tid = {str(r["track_id"]): r for r in prelim_activity}
-    supplied_tel = sum(
-        1 for val in (clean_start_time, location.strip() if location else "", altitude.strip() if altitude else "") if val
-    )
-    t_ecs = round(supplied_tel / 3.0, 3)
-    loc_low = clean_location.lower()
-    z_sps = (
-        1.0 if ("gate" in loc_low or "restricted" in loc_low)
-        else (0.5 if "parking" in loc_low else (0.0 if loc_low == "unknown" else 0.2))
-    )
-    t_sps = 1.0 if night_active else (0.2 if clean_start_time is not None else 0.0)
-
-    def _attach_sps_ecs(al: dict[str, Any], tid_list: list[str]) -> dict[str, Any]:
-        recs = [act_by_tid[str(tid)] for tid in tid_list if str(tid) in act_by_tid]
-        max_dur = max((r["duration"] for r in recs), default=0.0)
-        max_vis = max((r["visits"] for r in recs), default=1)
-        is_run_wand = any(
-            r.get("movement") in {"running", "wandering"} or r.get("is_wandering")
-            for r in recs
-        )
-        p_val = round(min(1.0, max_dur / 30.0), 3)
-        r_val = round(min(1.0, max(0, max_vis - 1) / 2.0), 3)
-        m_val = 1.0 if is_run_wand else 0.0
-        sps = round(0.30 * p_val + 0.25 * z_sps + 0.20 * t_sps + 0.15 * r_val + 0.10 * m_val, 3)
-
-        v_val = round(
-            sum(r["mean_confidence"] for r in recs) / len(recs) if recs else 0.0, 3
-        )
-        c_val = 1.0 if recs else 0.0
-        max_h = max((r.get("max_box_height", 0.0) for r in recs), default=0.0)
-        q_val = round(min(1.0, max_h / 64.0), 3)
-        ecs = round(0.40 * v_val + 0.30 * c_val + 0.20 * t_ecs + 0.10 * q_val, 3)
-
-        sev = "high" if sps >= 0.6 else ("medium" if sps >= 0.4 else "low")
-        needs_rev = bool(al.get("needs_review")) or (ecs < 0.6)
-        first_rec = recs[0] if recs else None
-        out = dict(al)
-        out["sps"] = sps
-        out["ecs"] = ecs
-        out["sps_terms"] = {"P": p_val, "Z": z_sps, "T": t_sps, "R": r_val, "M": m_val}
-        out["ecs_terms"] = {"V": v_val, "C": c_val, "T": t_ecs, "Q": q_val}
-        out["severity"] = al.get("severity") or sev
-        out["needs_review"] = needs_rev
-        out["colour"] = first_rec["colour"] if first_rec else "unknown"
-        out["snapshot_url"] = first_rec.get("best_frame_url") if first_rec else None
-        out["time_seconds"] = first_rec.get("first_seen_seconds", 0.0) if first_rec else 0.0
-        if first_rec and "first_seen_seconds" not in first_rec:
-            # parse MM:SS.s
+    eval_v2 = evaluate_upload_alerts(resolved_video_id, prelim_activity, cfg=alert_cfg_v2)
+    alerts = eval_v2["alerts"]
+    weak_evidence_logs = eval_v2["weak_evidence_logs"]
+    for a in alerts:
+        tid0 = str((a.get("track_ids") or [""])[0])
+        rec0 = act_by_tid.get(tid0)
+        a["snapshot_url"] = a.get("best_snapshot")
+        a["time_seconds"] = 0.0
+        if rec0:
             try:
-                mm, ss = str(first_rec["first_seen"]).split(":")
-                out["time_seconds"] = round(int(mm) * 60 + float(ss), 2)
+                mm, ss = str(rec0["first_seen"]).split(":")
+                a["time_seconds"] = round(int(mm) * 60 + float(ss), 2)
             except Exception:
-                out["time_seconds"] = 0.0
-        return out
-
-    alerts = sorted(
-        [_attach_sps_ecs(a, [str(a.get("track_id", ""))]) for a in alerts],
-        key=lambda x: -x["sps"],
-    )
-    key_moment_alerts = sorted(
-        [_attach_sps_ecs(ka, [str(t) for t in ka.get("track_ids", [])]) for ka in key_moment_alerts],
-        key=lambda x: -x["sps"],
-    )
+                a["time_seconds"] = 0.0
+    key_moment_alerts = []
 
     # Index sampled frames with video_id, time, objects, and why_saved
     fidx_dir = out_root / "frame_index"
@@ -1289,6 +1284,7 @@ def analyze_uploaded_drone_video(
         "frame_index": frame_index,
         "tracks": track_logs,
         "alerts": alerts,
+        "weak_evidence_logs": weak_evidence_logs,
         "key_moment_vlm": key_moment_vlm,
         "key_moment_alerts": key_moment_alerts,
         "vlm_analysis": vlm_analysis,

@@ -1194,19 +1194,19 @@ export default function App() {
               })),
               ...(realResult.alerts || []).map((a: any) => ({
                 id: a.alert_id,
-                severity: (a.severity || "medium").toLowerCase(),
-                rule: `score >= ${a.threshold}`,
-                timeRange: `${a.first_seen_time} → ${a.last_seen_time}`,
-                objectId: `#${a.track_id} (${a.object_class})`,
-                colour: a.colour || "unknown",
+                severity: (a.severity || "low").toLowerCase(),
+                rule: a.rule || (a.rules_fired || []).join(","),
+                timeRange: a.time_range || `${a.first_seen} → ${a.last_seen}`,
+                objectId: (a.track_ids || [a.track_id]).map((t: any) => `#${t}`).join(", ") + ` (${a.object_class})`,
+                colour: a.colour || "unclear",
                 description: a.reason,
-                snapshot: a.snapshot_url || null,
+                snapshot: a.snapshot_url || a.best_snapshot || null,
                 sps: Number(a.sps ?? 0),
                 ecs: Number(a.ecs ?? 0),
                 sps_terms: a.sps_terms || {},
                 ecs_terms: a.ecs_terms || {},
                 needs_review: Boolean(a.needs_review),
-                recommended_action: "Inspect frame snapshot and verify track activity.",
+                recommended_action: a.recommended_action || "Inspect frame snapshot and verify track activity.",
                 time_seconds: Number(a.time_seconds ?? 0),
               })),
             ].sort((a, b) => b.sps - a.sps);
@@ -1339,8 +1339,18 @@ export default function App() {
                               Score terms (click to expand)
                             </summary>
                             <div className="mt-1.5 grid grid-cols-2 gap-2 font-mono bg-[#0A1120] p-2 rounded border border-slate-800">
-                              <div>SPS: P={al.sps_terms.P ?? 0}, Z={al.sps_terms.Z ?? 0}, T={al.sps_terms.T ?? 0}, R={al.sps_terms.R ?? 0}, M={al.sps_terms.M ?? 0}</div>
-                              <div>ECS: V={al.ecs_terms.V ?? 0}, C={al.ecs_terms.C ?? 0}, T={al.ecs_terms.T ?? 0}, Q={al.ecs_terms.Q ?? 0}</div>
+                              <div>
+                                SPS: {["P", "Z", "T", "R", "M"].map((k) => {
+                                  const t = al.sps_terms?.[k];
+                                  return t && typeof t === "object" ? `${k}=${t.value}(+${t.contribution})` : `${k}=${t ?? 0}`;
+                                }).join(" ")}
+                              </div>
+                              <div>
+                                ECS: {["V", "C", "T", "Q"].map((k) => {
+                                  const t = al.ecs_terms?.[k];
+                                  return t && typeof t === "object" ? `${k}=${t.value}(+${t.contribution})` : `${k}=${t ?? 0}`;
+                                }).join(" ")}
+                              </div>
                             </div>
                           </details>
                         </div>

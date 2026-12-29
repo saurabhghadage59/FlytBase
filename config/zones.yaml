@@ -151,3 +151,42 @@ key_moment_rules:
       severity: medium
       description: "Person standing or walking at night (22:00-06:00)"
       recommended_action: "Monitor person movement and verify nighttime access."
+
+upload_alerts_v2:
+  sps_weights:
+    P: 0.30
+    Z: 0.25
+    T: 0.20
+    R: 0.15
+    M: 0.10
+  ecs_weights:
+    V: 0.40
+    C: 0.30
+    T: 0.20
+    Q: 0.10
+  p_duration_cap_seconds: 30.0
+  r_visits_denom: 2.0
+  q_box_height_cap_px: 64.0
+  zone_scores:
+    gate_or_restricted: 1.0
+    parking: 0.5
+    other: 0.2
+    unknown: 0.0
+  time_scores:
+    night: 1.0
+    day: 0.2
+    unknown: 0.0
+  night_start_hour: 22
+  night_end_hour: 6
+  thresholds:
+    ecs_weak_max: 0.40
+    ecs_confirmed_min: 0.60
+    sps_high_min: 0.60
+    sps_medium_min: 0.40
+  rules:
+    A_night_person_min_seconds: 3.0
+    B_gate_person_min_seconds: 20.0
+    C_near_vehicle_min_seconds: 20.0
+    D_running_together_min_people: 2
+    D_running_together_min_seconds: 2.0
+    E_vehicle_repeat_min_visits: 3
