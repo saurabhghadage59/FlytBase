@@ -194,3 +194,68 @@ def test_bytetrack_dwell_time_and_uncertain_lost_changed_id(
         assert len(uncertain) == 2
         assert all(m["dwell_time_seconds"] >= 1.0 for m in confirmed)
         assert all(m["uncertain_track_continuity"] is True for m in uncertain)
+
+
+def test_polygon_zone_bottom_center_and_majority_class_vote(
+    temp_db: DatabaseManager, tmp_path: Path
+) -> None:
+    from collections import Counter
+    from sentinel.app.perception.processing_service import _apply_majority_class_vote
+    from sentinel.app.perception.frame_extractor import ExtractedFrame
+    from datetime import datetime, timezone
+
+    # 1. Bottom-center polygon assignment via config/zones.yaml
+    # main_gate is [0.0..0.50, 0.0..0.55], restricted_gate is [0.0..0.50, 0.55..1.0]
+    from sentinel.app.yaml_config import assign_zone_from_bbox_bottom_center, load_zones_from_yaml
+
+    zones = load_zones_from_yaml()
+    # Bottom center at (100, 400) in 800x500 -> (0.125, 0.80) => restricted_gate
+    z_rest, (bx, by) = assign_zone_from_bbox_bottom_center(
+        50.0, 200.0, 150.0, 400.0, 800, 500, zones=zones
+    )
+    assert z_rest == ZoneId.RESTRICTED_GATE
+    assert (bx, by) == (100.0, 400.0)
+
+    # Bottom center at (600, 200) in 800x500 -> (0.75, 0.40) => parking
+    z_park, _ = assign_zone_from_bbox_bottom_center(
+        550.0, 100.0, 650.0, 200.0, 800, 500, zones=zones
+    )
+    assert z_park == ZoneId.PARKING
+
+    # 2. Majority vote per track keeps one class per track
+    ef = ExtractedFrame(
+        video_id="VID-TEST",
+        frame_id="VID-TEST-F00001",
+        processing_run_id="RUN-TEST",
+        original_frame_index=0,
+        source_timestamp_ms=0.0,
+        timestamp_reliable=True,
+        width=800,
+        height=500,
+        original_image_path=str(tmp_path / "f1.jpg"),
+        extracted_at=datetime.now(timezone.utc),
+    )
+    det_flip = FrameDetectionResult(
+        frame_id=ef.frame_id,
+        detections=[
+            Detection(
+                detection_id="DET-1",
+                frame_id=ef.frame_id,
+                class_id=7,
+                class_name="truck",
+                confidence=0.60,
+                x_min=10.0,
+                y_min=10.0,
+                x_max=100.0,
+                y_max=100.0,
+                image_width=800,
+                image_height=500,
+                track_id=35,
+            )
+        ],
+    )
+    votes = {35: Counter({"car": 4, "truck": 1})}
+    confs = {35: {"car": 3.4, "truck": 0.6}}
+    _apply_majority_class_vote([(ef, det_flip)], votes, confs, {"car": 2, "truck": 7})
+    assert det_flip.detections[0].class_name == "car"
+    assert det_flip.detections[0].class_id == 2

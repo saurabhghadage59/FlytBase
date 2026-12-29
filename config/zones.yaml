@@ -14,11 +14,21 @@ zones:
     sensitivity: 0.50
     is_restricted: false
     description: Primary vehicle and personnel entry/exit checkpoint.
+    polygon:
+      - [0.0, 0.0]
+      - [0.50, 0.0]
+      - [0.50, 0.55]
+      - [0.0, 0.55]
   parking:
     display_name: Parking
     sensitivity: 0.35
     is_restricted: false
     description: Staff and visitor parking lot adjacent to the main entrance.
+    polygon:
+      - [0.50, 0.0]
+      - [1.0, 0.0]
+      - [1.0, 0.55]
+      - [0.50, 0.55]
   warehouse:
     display_name: Warehouse
     sensitivity: 0.65
@@ -29,11 +39,21 @@ zones:
     sensitivity: 0.90
     is_restricted: true
     description: Controlled access gate leading to sensitive site operations.
+    polygon:
+      - [0.0, 0.55]
+      - [0.50, 0.55]
+      - [0.50, 1.0]
+      - [0.0, 1.0]
   perimeter:
     display_name: Perimeter
     sensitivity: 0.75
     is_restricted: false
     description: Outer fence line and boundary patrol corridor.
+    polygon:
+      - [0.50, 0.55]
+      - [1.0, 0.55]
+      - [1.0, 1.0]
+      - [0.50, 1.0]
   control_room_exterior:
     display_name: Control-room exterior
     sensitivity: 0.95

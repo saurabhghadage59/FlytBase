@@ -44,6 +44,10 @@ class ZoneConfig(BaseModel):
     sensitivity: float = Field(..., ge=0.0, le=1.0)
     is_restricted: bool = False
     description: str = Field(..., min_length=1, max_length=500)
+    polygon: list[list[float]] = Field(
+        default_factory=list,
+        description="Optional image-space polygon vertices [[x, y], ...] (normalized [0,1] or pixel coords).",
+    )
 
 
 class OperatingScheduleConfig(BaseModel):

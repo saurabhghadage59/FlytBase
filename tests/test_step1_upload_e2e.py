@@ -73,7 +73,10 @@ def test_real_upload_end_to_end_observations_and_websocket(tmp_path: Path) -> No
         assert obs_resp.status_code == 200
         obs_list = obs_resp.json()
         assert len(obs_list) >= 6
-        assert all(o["zone"] == "parking" for o in obs_list)
+        assert all(
+            o["zone"] in {"main_gate", "parking", "warehouse", "restricted_gate", "perimeter", "control_room_exterior"}
+            for o in obs_list
+        )
         assert any(o.get("track_id") is not None for o in obs_list)
 
         det_resp = client.get("/api/detections?dataset=real")
@@ -84,7 +87,7 @@ def test_real_upload_end_to_end_observations_and_websocket(tmp_path: Path) -> No
         assert frames_resp.status_code == 200
         frames_list = frames_resp.json()
         assert len(frames_list) == 6
-        assert frames_list[0]["zone"] == "parking"
+        assert frames_list[0]["zone"] in {"main_gate", "parking", "warehouse", "restricted_gate", "perimeter", "control_room_exterior"}
         assert frames_list[0]["telemetry_status"] == "present"
     finally:
         # Clean up uploaded copy created during test

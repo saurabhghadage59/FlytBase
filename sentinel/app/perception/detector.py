@@ -133,20 +133,21 @@ class YoloObjectDetector:
                 f"Failed to initialize YOLO detector '{self.config.model_weights}': {exc}"
             ) from exc
 
-    def detect(self, image_path: Path | str, frame_id: str) -> FrameDetectionResult:
-        """Run genuine pixel inference on a single extracted frame image."""
+    def reset_tracker(self) -> None:
+        """Reset Ultralytics predictor/tracker state between independent video runs."""
+        if self._model is not None and hasattr(self._model, "predictor"):
+            self._model.predictor = None
+
+    def _infer_and_parse(self, source: Any, frame_id: str) -> FrameDetectionResult:
+        """Run YOLO track/predict on a file path or BGR numpy array and parse detections."""
         if self._model is None:
             self.initialize()
-
-        path = Path(image_path)
-        if not path.is_file():
-            raise FileNotFoundError(f"Frame image not found: {path.name}")
 
         active_classes = getattr(self, "_active_classes", self.config.supported_classes)
         if self.config.enable_tracking:
             try:
                 results = self._model.track(
-                    source=str(path),
+                    source=source,
                     conf=self.config.confidence_threshold,
                     imgsz=self.config.img_size,
                     device=self._device,
@@ -158,7 +159,7 @@ class YoloObjectDetector:
             except Exception as exc:
                 logger.warning("Tracking unavailable (%s); falling back to detection.", exc)
                 results = self._model.predict(
-                    source=str(path),
+                    source=source,
                     conf=self.config.confidence_threshold,
                     imgsz=self.config.img_size,
                     device=self._device,
@@ -167,7 +168,7 @@ class YoloObjectDetector:
                 )
         else:
             results = self._model.predict(
-                source=str(path),
+                source=source,
                 conf=self.config.confidence_threshold,
                 imgsz=self.config.img_size,
                 device=self._device,
@@ -228,3 +229,14 @@ class YoloObjectDetector:
             inference_device=self._device,
             model_name=self._model_version,
         )
+
+    def detect_array(self, image_bgr: Any, frame_id: str) -> FrameDetectionResult:
+        """Run inference on an in-memory BGR numpy frame without requiring disk I/O."""
+        return self._infer_and_parse(image_bgr, frame_id)
+
+    def detect(self, image_path: Path | str, frame_id: str) -> FrameDetectionResult:
+        """Run genuine pixel inference on a single extracted frame image."""
+        path = Path(image_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"Frame image not found: {path.name}")
+        return self._infer_and_parse(str(path), frame_id)

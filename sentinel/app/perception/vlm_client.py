@@ -24,6 +24,7 @@ import requests
 from pydantic import BaseModel, ConfigDict, Field
 
 from sentinel.app.config import PROJECT_ROOT
+from dotenv import load_dotenv
 
 logger = logging.getLogger("sentinel.perception.vlm_client")
 
@@ -68,6 +69,7 @@ class CachedVLMClient:
         base_url: str | None = None,
         timeout_seconds: int = 20,
     ) -> None:
+        load_dotenv(PROJECT_ROOT / ".env", override=False)
         self.cache_path = cache_path or (PROJECT_ROOT / "data" / "processing" / "vlm_cache.json")
         self.api_key = api_key if api_key is not None else os.getenv("SENTINEL_VLM_API_KEY", "").strip()
         self.model = model or os.getenv("SENTINEL_VLM_MODEL", "gpt-4o-mini").strip()

@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from sentinel.app.perception.detection_models import VEHICLE_CLASSES, Detection
 from sentinel.app.perception.frame_extractor import ExtractedFrame
+from sentinel.app.yaml_config import assign_zone_from_bbox_bottom_center, load_zones_from_yaml
 from sentinel.app.schemas import (
     Frame,
     ObjectCategory,
@@ -170,21 +171,34 @@ class PerceptionAdapter:
         if not validated:
             return frame, [base_obs]
 
+        zone_configs = load_zones_from_yaml()
         observations: list[Observation] = []
         for det in validated:
             cat = _map_primary_category([det])
+            det_zone, (bx, by) = assign_zone_from_bbox_bottom_center(
+                det.x_min,
+                det.y_min,
+                det.x_max,
+                det.y_max,
+                det.image_width,
+                det.image_height,
+                zones=zone_configs,
+                default_zone=zone,
+            )
             obs_meta = dict(base_obs.metadata)
             obs_meta["detection_id"] = det.detection_id
             obs_meta["class_name"] = det.class_name
             obs_meta["track_id"] = det.track_id
             obs_meta["bbox"] = [det.x_min, det.y_min, det.x_max, det.y_max]
+            obs_meta["bottom_center_px"] = [round(bx, 2), round(by, 2)]
+            obs_meta["zone_assignment"] = "polygon_bottom_center"
             obs_meta["tracking_claim"] = "bytetrack" if det.track_id is not None else "none"
             observations.append(
                 Observation(
                     observation_id=f"OBS-{det.detection_id}",
                     frame_id=frame.frame_id,
                     timestamp=frame.timestamp,
-                    zone=zone,
+                    zone=det_zone,
                     object_category=cat,
                     activity="visual_detection",
                     detector_confidence=det.confidence,

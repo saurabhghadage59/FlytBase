@@ -19,6 +19,12 @@ class FrameExtractionConfig(BaseModel):
     """Configuration controlling video frame sampling and output encoding."""
 
     sampling_interval_seconds: float = Field(default=1.0, gt=0.0, le=300.0)
+    tracking_fps: float = Field(
+        default=6.0,
+        ge=5.0,
+        le=10.0,
+        description="ByteTrack inference rate in FPS (5-10 fps) while storing frames at sampling_interval_seconds (1 fps).",
+    )
     max_frames: int = Field(default=60, ge=1, le=5000)
     output_format: Literal["jpg", "png"] = "jpg"
     jpeg_quality: int = Field(default=92, ge=30, le=100)
