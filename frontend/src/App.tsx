@@ -101,7 +101,13 @@ export default function App() {
   const [realResult, setRealResult] = useState<Record<string, any> | null>(null);
   const [realError, setRealError] = useState<string | null>(null);
   const [selectedRealAlertIdx, setSelectedRealAlertIdx] = useState<number>(0);
+  const [realProgressPct, setRealProgressPct] = useState<number>(0);
+  const [objTypeFilter, setObjTypeFilter] = useState<string>("all");
+  const [objSearch, setObjSearch] = useState<string>("");
+  const [frameSearch, setFrameSearch] = useState<string>("");
+  const [frameImportantOnly, setFrameImportantOnly] = useState<boolean>(true);
   const realVideoContainerRef = useRef<HTMLDivElement | null>(null);
+  const realVideoPlayerRef = useRef<HTMLVideoElement | null>(null);
 
   // Live Camera state
   const [zonesCfg, setZonesCfg] = useState<Array<{ zone_id: string; display_name: string; polygon: number[][] }>>([]);
@@ -782,6 +788,25 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    if (!realLoading) {
+      setRealProgressPct(realResult ? 100 : 0);
+      return;
+    }
+    setRealProgressPct(8);
+    const id = window.setInterval(() => {
+      setRealProgressPct((p) => (p >= 92 ? 92 : p + 4));
+    }, 600);
+    return () => window.clearInterval(id);
+  }, [realLoading, realResult]);
+
+  const jumpRealVideoTo = (seconds: number) => {
+    const v = realVideoPlayerRef.current;
+    if (!v) return;
+    v.currentTime = Math.max(0, seconds);
+    v.play().catch(() => {});
+  };
+
   const togglePlay = () => {
     if (!videoRef.current) return;
     if (videoRef.current.paused) {
@@ -1082,6 +1107,7 @@ export default function App() {
                 </div>
               ) : realResult ? (
                 <video
+                  ref={realVideoPlayerRef}
                   key={realResult.annotated_video_url}
                   src={realResult.annotated_video_url}
                   autoPlay
@@ -1093,6 +1119,7 @@ export default function App() {
                 />
               ) : realPreviewUrl ? (
                 <video
+                  ref={realVideoPlayerRef}
                   src={realPreviewUrl}
                   autoPlay
                   muted
@@ -1113,323 +1140,326 @@ export default function App() {
                 </div>
               )}
             </div>
-            {realResult && (
+            {realLoading && (
+              <div className="border-t border-slate-800 bg-[#080E1C] px-3 py-2 space-y-1">
+                <div className="flex justify-between text-[10px] font-mono text-sky-300">
+                  <span>Analyzing uploaded video (VisDrone YOLO11m + ByteTrack + Context Log)...</span>
+                  <span>{realProgressPct}%</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-sky-400 transition-all duration-300"
+                    style={{ width: `${realProgressPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+            {!realLoading && realResult && (
               <div className="border-t border-slate-800 bg-[#080E1C] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-300">
                 <span>
-                  Location: <strong>{realResult.location}</strong> · Start Time: <strong>{realResult.start_time}</strong>
+                  Video ID: <strong>{realResult.video_id}</strong> · Location: <strong>{realResult.location}</strong> · Time: <strong>{realResult.start_time}</strong> · Alt: <strong>{realResult.altitude}</strong>
                 </span>
                 <span>
-                  {realResult.counts.frames_processed} frames (~5 FPS) · {realResult.counts.total_detections} detections · {realResult.counts.unique_tracks} unique tracks
+                  {realResult.counts.frames_processed} frames (~5 FPS) · {realResult.counts.unique_tracks} unique tracks
                 </span>
               </div>
             )}
           </div>
 
-          {/* BELOW VIDEO: COUNTS, ALERTS, VLM OBSERVATIONS (PEOPLE FIRST), AND TRACK LOG */}
-          <div className="grid lg:grid-cols-12 gap-3">
-            {/* Counts & Donut */}
-            <div className="lg:col-span-4 rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-2.5">
-              <div className="font-semibold text-slate-200 flex items-center justify-between">
-                <span>Counts (This Upload)</span>
-                <span className="text-[10px] font-mono text-emerald-300">
-                  {realResult ? realResult.run_id : "NO VIDEO"}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded bg-[#060B16] border border-slate-800 p-2.5">
-                  <div className="text-[10px] text-slate-400">Frames (~5 FPS)</div>
-                  <div className="text-lg font-bold text-sky-300">{realResult ? realResult.counts.frames_processed : 0}</div>
-                </div>
-                <div className="rounded bg-[#060B16] border border-slate-800 p-2.5">
-                  <div className="text-[10px] text-slate-400">Total Detections</div>
-                  <div className="text-lg font-bold text-slate-100">{realResult ? realResult.counts.total_detections : 0}</div>
-                </div>
-                <div className="rounded bg-[#060B16] border border-slate-800 p-2.5">
-                  <div className="text-[10px] text-slate-400">Unique Tracks</div>
-                  <div className="text-lg font-bold text-emerald-300">{realResult ? realResult.counts.unique_tracks : 0}</div>
-                </div>
-                <div className="rounded bg-[#060B16] border border-slate-800 p-2.5">
-                  <div className="text-[10px] text-slate-400">
-                    Alerts (&ge;{realResult ? realResult.scoring_config.alert_threshold : 50})
+          {/* BELOW: ALERTS AND ANALYSIS (HIDDEN UNTIL ANALYSIS COMPLETES) */}
+          {!realLoading && realResult && (() => {
+            const actLog: any[] = realResult.activity_log || [];
+            const peopleTracks = actLog.filter((r) => r.type === "person").length;
+            const bikeTracks = actLog.filter((r) => r.type === "bike" || r.type === "bicycle").length;
+            const carTracks = actLog.filter((r) => r.type === "car" || r.type === "van").length;
+            const truckTracks = actLog.filter((r) => r.type === "truck" || r.type === "bus").length;
+
+            const combinedAlerts: any[] = [
+              ...(realResult.key_moment_alerts || []).map((ka: any, i: number) => ({
+                id: `KM-${i + 1}`,
+                severity: (ka.severity || "medium").toLowerCase(),
+                rule: ka.rule,
+                timeRange: (ka.frames || []).join(" → ") || "key moment",
+                objectId: (ka.track_ids || []).map((t: any) => `#${t}`).join(", "),
+                colour: ka.colour || "unknown",
+                description: ka.description,
+                snapshot: ka.snapshot_url || null,
+                sps: Number(ka.sps ?? 0),
+                ecs: Number(ka.ecs ?? 0),
+                sps_terms: ka.sps_terms || {},
+                ecs_terms: ka.ecs_terms || {},
+                needs_review: Boolean(ka.needs_review),
+                recommended_action: ka.recommended_action,
+                time_seconds: Number(ka.time_seconds ?? 0),
+              })),
+              ...(realResult.alerts || []).map((a: any) => ({
+                id: a.alert_id,
+                severity: (a.severity || "medium").toLowerCase(),
+                rule: `score >= ${a.threshold}`,
+                timeRange: `${a.first_seen_time} → ${a.last_seen_time}`,
+                objectId: `#${a.track_id} (${a.object_class})`,
+                colour: a.colour || "unknown",
+                description: a.reason,
+                snapshot: a.snapshot_url || null,
+                sps: Number(a.sps ?? 0),
+                ecs: Number(a.ecs ?? 0),
+                sps_terms: a.sps_terms || {},
+                ecs_terms: a.ecs_terms || {},
+                needs_review: Boolean(a.needs_review),
+                recommended_action: "Inspect frame snapshot and verify track activity.",
+                time_seconds: Number(a.time_seconds ?? 0),
+              })),
+            ].sort((a, b) => b.sps - a.sps);
+
+            const sevCounts = {
+              high: combinedAlerts.filter((a) => a.severity === "high").length,
+              medium: combinedAlerts.filter((a) => a.severity === "medium").length,
+              low: combinedAlerts.filter((a) => a.severity === "low").length,
+            };
+
+            const filteredTracks = actLog.filter((r) => {
+              if (objTypeFilter !== "all" && r.type !== objTypeFilter) return false;
+              if (!objSearch.trim()) return true;
+              const q = objSearch.toLowerCase();
+              return (
+                String(r.track_id).toLowerCase().includes(q) ||
+                String(r.type).toLowerCase().includes(q) ||
+                String(r.colour).toLowerCase().includes(q) ||
+                String(r.activity).toLowerCase().includes(q)
+              );
+            });
+
+            const indexedFrames: any[] = (realResult.frame_index || []).filter((f: any) => {
+              if (frameImportantOnly && !f.important) return false;
+              if (!frameSearch.trim()) return true;
+              const q = frameSearch.toLowerCase();
+              const objStr = (f.objects || [])
+                .map((o: any) => `${o.type} ${o.colour} ${o.activity} #${o.track_id}`)
+                .join(" ")
+                .toLowerCase();
+              return (
+                String(f.time).toLowerCase().includes(q) ||
+                String(f.frame_id).toLowerCase().includes(q) ||
+                objStr.includes(q)
+              );
+            });
+
+            return (
+              <div className="space-y-4">
+                <h2 className="text-sm font-bold text-slate-100 uppercase tracking-wider border-b border-slate-800 pb-2">
+                  Alerts and Analysis
+                </h2>
+
+                {/* 1. SUMMARY */}
+                <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-4 space-y-3">
+                  <div className="text-xs font-semibold text-sky-300">1. Summary</div>
+                  <p className="text-xs text-slate-200">
+                    Processed {realResult.counts.frames_processed} frames from {realResult.video_name} at {realResult.location}; tracked {peopleTracks} people, {bikeTracks} bikes, {carTracks} cars, and {truckTracks} trucks, with {combinedAlerts.length} alert(s).
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-7 gap-2 text-center">
+                    <div className="rounded bg-[#060B16] border border-slate-800 p-2">
+                      <div className="text-[10px] text-slate-400">People (Tracks)</div>
+                      <div className="text-base font-bold text-emerald-300">{peopleTracks}</div>
+                    </div>
+                    <div className="rounded bg-[#060B16] border border-slate-800 p-2">
+                      <div className="text-[10px] text-slate-400">Bikes (Tracks)</div>
+                      <div className="text-base font-bold text-sky-300">{bikeTracks}</div>
+                    </div>
+                    <div className="rounded bg-[#060B16] border border-slate-800 p-2">
+                      <div className="text-[10px] text-slate-400">Cars (Tracks)</div>
+                      <div className="text-base font-bold text-amber-300">{carTracks}</div>
+                    </div>
+                    <div className="rounded bg-[#060B16] border border-slate-800 p-2">
+                      <div className="text-[10px] text-slate-400">Trucks (Tracks)</div>
+                      <div className="text-base font-bold text-purple-300">{truckTracks}</div>
+                    </div>
+                    <div className="rounded bg-[#060B16] border border-rose-500/30 p-2">
+                      <div className="text-[10px] text-rose-300">High Alerts</div>
+                      <div className="text-base font-bold text-rose-400">{sevCounts.high}</div>
+                    </div>
+                    <div className="rounded bg-[#060B16] border border-amber-500/30 p-2">
+                      <div className="text-[10px] text-amber-300">Medium Alerts</div>
+                      <div className="text-base font-bold text-amber-300">{sevCounts.medium}</div>
+                    </div>
+                    <div className="rounded bg-[#060B16] border border-slate-700 p-2">
+                      <div className="text-[10px] text-slate-400">Low Alerts</div>
+                      <div className="text-base font-bold text-slate-200">{sevCounts.low}</div>
+                    </div>
                   </div>
-                  <div className="text-lg font-bold text-rose-400">{realResult ? realResult.counts.alerts : 0}</div>
                 </div>
-              </div>
-              {realResult && (
-                <>
-                  {Object.keys(realResult.counts.unique_tracks_by_class || {}).length > 0 && (
-                    <div className="grid grid-cols-2 items-center gap-2 pt-1">
-                      <div className="h-[120px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <PieChart>
-                            <Pie
-                              data={Object.entries(realResult.counts.unique_tracks_by_class).map(([name, value]) => ({
-                                name,
-                                value,
-                              }))}
-                              dataKey="value"
-                              nameKey="name"
-                              innerRadius={30}
-                              outerRadius={50}
-                              paddingAngle={2}
-                            >
-                              {Object.entries(realResult.counts.unique_tracks_by_class).map((_, i) => (
-                                <Cell key={i} fill={DONUT_COLORS[i % DONUT_COLORS.length]} />
-                              ))}
-                            </Pie>
-                            <Tooltip contentStyle={{ backgroundColor: "#080E1C", borderColor: "#334155", fontSize: 11 }} />
-                          </PieChart>
-                        </ResponsiveContainer>
-                      </div>
-                      <div className="space-y-1">
-                        {Object.entries(realResult.counts.unique_tracks_by_class).map(([cls, cnt], i) => (
-                          <div key={cls} className="flex items-center justify-between text-[11px]">
-                            <span className="flex items-center gap-1.5 text-slate-200">
-                              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: DONUT_COLORS[i % DONUT_COLORS.length] }} />
-                              {cls}
+
+                {/* 2. ALERT CARDS (HIGHEST SPS FIRST) */}
+                <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-4 space-y-3">
+                  <div className="text-xs font-semibold text-rose-300">
+                    2. Alert Cards ({combinedAlerts.length})
+                  </div>
+                  {combinedAlerts.length === 0 ? (
+                    <div className="rounded bg-[#060B16] border border-slate-800 p-3 text-slate-400">
+                      No alerts
+                    </div>
+                  ) : (
+                    <div className="grid md:grid-cols-2 gap-3">
+                      {combinedAlerts.map((al) => (
+                        <div
+                          key={al.id}
+                          onClick={() => jumpRealVideoTo(al.time_seconds)}
+                          className="cursor-pointer rounded-lg border border-slate-700 hover:border-sky-500/60 bg-[#060B16] p-3 space-y-2 transition"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${al.severity === "high" ? "bg-rose-500/20 text-rose-300" : al.severity === "medium" ? "bg-amber-500/20 text-amber-300" : "bg-slate-700 text-slate-200"}`}>
+                              {al.severity}
                             </span>
-                            <span className="font-mono font-semibold text-slate-100">{String(cnt)}</span>
+                            <span className="font-mono text-[10px] text-slate-400">{al.rule} · {al.timeRange}</span>
+                            {al.needs_review && (
+                              <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono text-[10px]">
+                                needs review
+                              </span>
+                            )}
                           </div>
+                          <div className="flex gap-3 items-start">
+                            {al.snapshot && (
+                              <img src={al.snapshot} alt={al.objectId} className="w-24 h-16 object-cover rounded border border-slate-700 shrink-0" />
+                            )}
+                            <div className="space-y-1 text-[11px]">
+                              <div className="font-semibold text-slate-100">
+                                Object {al.objectId} · Colour: {al.colour}
+                              </div>
+                              <div className="text-slate-300">{al.description}</div>
+                              <div className="text-sky-300">
+                                <strong>Recommended action:</strong> {al.recommended_action}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3 font-mono text-[11px] text-slate-300">
+                            <span>SPS: <strong className="text-orange-300">{al.sps.toFixed(2)}</strong></span>
+                            <span>ECS: <strong className="text-sky-300">{al.ecs.toFixed(2)}</strong></span>
+                          </div>
+                          <details onClick={(e) => e.stopPropagation()} className="text-[10px] text-slate-400">
+                            <summary className="cursor-pointer text-slate-300 hover:text-sky-300">
+                              Score terms (click to expand)
+                            </summary>
+                            <div className="mt-1.5 grid grid-cols-2 gap-2 font-mono bg-[#0A1120] p-2 rounded border border-slate-800">
+                              <div>SPS: P={al.sps_terms.P ?? 0}, Z={al.sps_terms.Z ?? 0}, T={al.sps_terms.T ?? 0}, R={al.sps_terms.R ?? 0}, M={al.sps_terms.M ?? 0}</div>
+                              <div>ECS: V={al.ecs_terms.V ?? 0}, C={al.ecs_terms.C ?? 0}, T={al.ecs_terms.T ?? 0}, Q={al.ecs_terms.Q ?? 0}</div>
+                            </div>
+                          </details>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. DETECTED OBJECTS */}
+                <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-emerald-300">
+                      3. Detected Objects ({filteredTracks.length} / {actLog.length} Tracks)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={objTypeFilter}
+                        onChange={(e) => setObjTypeFilter(e.target.value)}
+                        className="bg-[#060B16] border border-slate-700 rounded px-2 py-1 text-[11px]"
+                      >
+                        <option value="all">All Types</option>
+                        {Array.from(new Set(actLog.map((r) => r.type))).map((tp) => (
+                          <option key={tp} value={tp}>{tp}</option>
                         ))}
-                      </div>
+                      </select>
+                      <input
+                        type="text"
+                        value={objSearch}
+                        onChange={(e) => setObjSearch(e.target.value)}
+                        placeholder="Filter by ID, colour, activity..."
+                        className="bg-[#060B16] border border-slate-700 rounded px-2 py-1 text-[11px] w-48"
+                      />
                     </div>
-                  )}
-                </>
-              )}
-            </div>
+                  </div>
+                  <div className="overflow-x-auto max-h-[300px] overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-[11px]">
+                      <thead>
+                        <tr className="border-b border-slate-800 text-slate-400">
+                          <th className="py-1.5 pr-2">ID</th>
+                          <th className="py-1.5 pr-2">Type</th>
+                          <th className="py-1.5 pr-2">Colour</th>
+                          <th className="py-1.5 pr-2">Activity</th>
+                          <th className="py-1.5 pr-2">First Seen</th>
+                          <th className="py-1.5 pr-2">Last Seen</th>
+                          <th className="py-1.5 pr-2">Duration</th>
+                          <th className="py-1.5">Confidence</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredTracks.map((rec: any) => (
+                          <tr key={rec.track_id} className="border-b border-slate-800/60 hover:bg-slate-900/40">
+                            <td className="py-1.5 pr-2 font-mono text-sky-300">#{rec.track_id}</td>
+                            <td className="py-1.5 pr-2 font-semibold text-slate-100">{rec.type}</td>
+                            <td className="py-1.5 pr-2 text-slate-200">{rec.colour}</td>
+                            <td className="py-1.5 pr-2 text-emerald-300">{rec.activity}</td>
+                            <td className="py-1.5 pr-2 font-mono text-slate-300">{rec.first_seen}</td>
+                            <td className="py-1.5 pr-2 font-mono text-slate-300">{rec.last_seen}</td>
+                            <td className="py-1.5 pr-2 font-mono">{rec.duration}s</td>
+                            <td className="py-1.5 font-mono">{rec.mean_confidence}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
 
-            {/* Alerts Below Video */}
-            <div className="lg:col-span-4 rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-2 max-h-[380px] overflow-y-auto">
-              <div className="font-semibold text-rose-300 flex items-center justify-between">
-                <span className="flex items-center gap-1.5">
-                  <AlertTriangle size={13} /> Alerts (Score &ge; {realResult ? realResult.scoring_config.alert_threshold : 50})
-                </span>
-                <span className="font-mono text-[10px]">{realResult ? realResult.alerts.length : 0}</span>
-              </div>
-              {!realResult ? (
-                <div className="py-6 text-center text-slate-500">Alerts appear here after video analysis.</div>
-              ) : realResult.alerts.length === 0 ? (
-                <div className="rounded bg-[#060B16] border border-slate-800 p-3 text-slate-400">
-                  No tracks reached {realResult.scoring_config.alert_threshold}/100.
-                </div>
-              ) : (
-                realResult.alerts.map((a: any) => (
-                  <div key={a.alert_id} className="rounded-lg bg-rose-950/25 border border-rose-500/40 p-2.5 space-y-1">
-                    <div className="flex items-center justify-between font-semibold text-rose-200">
-                      <span>{a.object_class.toUpperCase()} #{a.track_id} · {a.location}</span>
-                      <span className="font-mono text-rose-300">{a.score}/100</span>
-                    </div>
-                    <div className="text-[11px] text-slate-200">{a.reason}</div>
-                    <div className="text-[10px] font-mono text-slate-400">
-                      {a.first_frame_id} ({a.first_seen_time}) &rarr; {a.last_frame_id} ({a.last_seen_time})
+                {/* 4. FRAME INDEX */}
+                <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-amber-300">
+                      4. Frame Index ({indexedFrames.length} Frames)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <label className="flex items-center gap-1 text-[11px] text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={frameImportantOnly}
+                          onChange={(e) => setFrameImportantOnly(e.target.checked)}
+                        />
+                        Important frames only
+                      </label>
+                      <input
+                        type="text"
+                        value={frameSearch}
+                        onChange={(e) => setFrameSearch(e.target.value)}
+                        placeholder="Search object, colour, activity, time..."
+                        className="bg-[#060B16] border border-slate-700 rounded px-2 py-1 text-[11px] w-60"
+                      />
                     </div>
                   </div>
-                ))
-              )}
-              {(realResult?.key_moment_alerts?.length ?? 0) > 0 && (
-                <div className="pt-2 border-t border-slate-800 space-y-2">
-                  <div className="text-[10px] font-bold uppercase text-amber-300">
-                    Key-Moment Behavioral Alerts ({realResult?.key_moment_alerts?.length})
-                  </div>
-                  {(realResult?.key_moment_alerts || []).map((ka: any, idx: number) => (
-                    <div key={idx} className="rounded-lg bg-amber-950/25 border border-amber-500/40 p-2.5 space-y-1">
-                      <div className="flex items-center justify-between font-semibold text-amber-200">
-                        <span>{ka.rule} · {ka.severity?.toUpperCase()}</span>
-                        <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${ka.needs_review ? "bg-rose-500/20 text-rose-300" : "bg-emerald-500/20 text-emerald-300"}`}>
-                          {ka.status}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-100">{ka.description}</div>
-                      <div className="text-[11px] text-slate-300"><strong>Reason:</strong> {ka.reason}</div>
-                      <div className="text-[11px] text-sky-200"><strong>Recommended Action:</strong> {ka.recommended_action}</div>
-                      <div className="text-[10px] font-mono text-slate-400">
-                        Frames: {(ka.frames || []).join(", ")}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Vision Model (Full Frame + Crops: People First) */}
-            <div className="lg:col-span-4 rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-2 max-h-[380px] overflow-y-auto">
-              <div className="font-semibold text-sky-300 flex items-center justify-between">
-                <span>Vision Model (People First)</span>
-                <span className="text-[10px] font-mono text-slate-400">
-                  {realResult?.vlm_analysis?.status || "idle"}
-                </span>
-              </div>
-              {!realResult?.vlm_analysis ? (
-                <div className="py-6 text-center text-slate-500">Upload a video to analyze tracked people and vehicles.</div>
-              ) : realResult.vlm_analysis.error ? (
-                <div className="rounded bg-rose-950/30 border border-rose-500/40 p-2.5 text-rose-200 text-[11px]">
-                  VLM error: {realResult.vlm_analysis.error}
-                </div>
-              ) : (
-                <div className="space-y-2 text-[11px]">
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-emerald-300 mb-1">People</div>
-                    {realResult.vlm_analysis.people?.length ? (
-                      realResult.vlm_analysis.people.map((p: any, i: number) => (
-                        <div key={i} className="rounded bg-[#060B16] border border-slate-800 px-2.5 py-1.5 mb-1">
-                          <span className="font-mono text-emerald-300">Person #{p.track_id}:</span> {p.visible_action}
+                  <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-3 max-h-[420px] overflow-y-auto">
+                    {indexedFrames.map((fr: any) => (
+                      <button
+                        key={fr.frame_id}
+                        onClick={() => jumpRealVideoTo(fr.time_seconds)}
+                        className="text-left rounded-lg bg-[#060B16] hover:border-sky-500/60 border border-slate-800 overflow-hidden transition"
+                      >
+                        <img
+                          src={fr.thumbnail_url}
+                          alt={fr.frame_id}
+                          className="w-full h-28 object-cover bg-black"
+                        />
+                        <div className="p-2 space-y-1 text-[10px]">
+                          <div className="flex justify-between font-mono text-sky-300">
+                            <span>{fr.frame_id}</span>
+                            <span>{fr.time}</span>
+                          </div>
+                          <div className="text-slate-200 truncate">
+                            {(fr.objects || []).map((o: any) => `${o.colour !== "unclear" ? o.colour + " " : ""}${o.type} #${o.track_id}`).join(", ") || "No tracked objects"}
+                          </div>
+                          <div className="text-amber-300/90 truncate">{fr.why_saved}</div>
                         </div>
-                      ))
-                    ) : (
-                      <div className="text-slate-500">No tracked people described.</div>
-                    )}
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-sky-300 mb-1">Vehicles</div>
-                    {realResult.vlm_analysis.vehicles?.length ? (
-                      realResult.vlm_analysis.vehicles.map((v: any, i: number) => (
-                        <div key={i} className="rounded bg-[#060B16] border border-slate-800 px-2.5 py-1.5 mb-1">
-                          <span className="font-mono text-sky-300">{v.object_class} #{v.track_id}:</span> {v.visible_action}
-                        </div>
-                      ))
-                    ) : (
-                      <div className="text-slate-500">No tracked vehicles described.</div>
-                    )}
-                  </div>
-                  {(realResult?.key_moment_vlm?.log_sentences?.length ?? 0) > 0 && (
-                    <div>
-                      <div className="text-[10px] font-bold uppercase text-sky-300 mb-1">
-                        4-Frame Key-Moment Logs ({(realResult?.key_moment_vlm?.frames || []).join(", ")})
-                      </div>
-                      {(realResult?.key_moment_vlm?.log_sentences || []).map((s: string, i: number) => (
-                        <div key={i} className="rounded bg-[#060B16] border border-slate-800 px-2.5 py-1.5 mb-1 text-slate-100 font-mono">
-                          {s}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {realResult.vlm_analysis.relations?.length > 0 && (
-                    <div>
-                      <div className="text-[10px] font-bold uppercase text-amber-300 mb-1">People–Vehicle Relations</div>
-                      {realResult.vlm_analysis.relations.map((rel: string, i: number) => (
-                        <div key={i} className="rounded bg-[#060B16] border border-slate-800 px-2.5 py-1.5 mb-1 text-slate-200">
-                          {rel}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* ACTIVITY LOG (STEP 1 CONTEXT LOG — 1 RECORD PER TRACK ID) */}
-          {realResult && (
-            <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-2">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <span className="font-semibold text-slate-200 flex items-center gap-1.5">
-                  <Activity size={13} className="text-emerald-400" />
-                  Activity Log ({(realResult.activity_log || []).length} Unique Track Records)
-                </span>
-                <span className="text-[10px] font-mono text-slate-400">
-                  1 record per track ID · People first · Max 20 VLM tracks
-                </span>
-              </div>
-              <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
-                <table className="w-full text-left border-collapse text-[11px]">
-                  <thead>
-                    <tr className="border-b border-slate-800 text-slate-400">
-                      <th className="py-1.5 pr-2">Track</th>
-                      <th className="py-1.5 pr-2">Type</th>
-                      <th className="py-1.5 pr-2">Colour</th>
-                      <th className="py-1.5 pr-2">Activity</th>
-                      <th className="py-1.5 pr-2">Description</th>
-                      <th className="py-1.5 pr-2">First → Last (Video)</th>
-                      <th className="py-1.5 pr-2">Duration</th>
-                      <th className="py-1.5 pr-2">Visits</th>
-                      <th className="py-1.5 pr-2">Nearby</th>
-                      <th className="py-1.5 pr-2">Loc / Alt</th>
-                      <th className="py-1.5 pr-2">Mean Conf</th>
-                      <th className="py-1.5">Best Frame</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(realResult.activity_log || []).map((rec: any) => (
-                      <tr key={rec.track_id} className="border-b border-slate-800/60 hover:bg-slate-900/40 align-top">
-                        <td className="py-1.5 pr-2 font-mono text-sky-300">#{rec.track_id}</td>
-                        <td className="py-1.5 pr-2 font-semibold text-slate-100">{rec.type}</td>
-                        <td className="py-1.5 pr-2 text-slate-200">{rec.colour}</td>
-                        <td className="py-1.5 pr-2 text-emerald-300">{rec.activity}</td>
-                        <td className="py-1.5 pr-2 text-slate-300 max-w-[240px]">{rec.description}</td>
-                        <td className="py-1.5 pr-2 font-mono text-slate-300 whitespace-nowrap">{rec.first_seen} → {rec.last_seen}</td>
-                        <td className="py-1.5 pr-2 font-mono">{rec.duration}s</td>
-                        <td className="py-1.5 pr-2 font-mono">{rec.visits}</td>
-                        <td className="py-1.5 pr-2 text-slate-300 max-w-[160px]">{(rec.nearby || []).join(", ") || "none"}</td>
-                        <td className="py-1.5 pr-2 text-slate-300 whitespace-nowrap">{rec.location} / {rec.altitude}</td>
-                        <td className="py-1.5 pr-2 font-mono">{rec.mean_confidence}</td>
-                        <td className="py-1.5 font-mono text-sky-300">
-                          {rec.best_frame}
-                          {rec.best_frame_url && (
-                            <a href={rec.best_frame_url} target="_blank" rel="noreferrer" className="block mt-1">
-                              <img src={rec.best_frame_url} alt={rec.best_frame} className="w-16 h-10 object-cover rounded border border-slate-700" />
-                            </a>
-                          )}
-                        </td>
-                      </tr>
+                      </button>
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
-
-          {/* OBJECT LOG & TRACK SCORES */}
-          {realResult && (
-            <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-2">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <span className="font-semibold text-slate-200 flex items-center gap-1.5">
-                  <Activity size={13} className="text-sky-400" />
-                  Object Log &amp; Security Scores ({realResult.tracks.length} Unique Tracks Logged Once)
-                </span>
-                <span className="text-[10px] font-mono text-slate-400">
-                  Zone 0 · Night 30 · Long Stay 20 · Repeat 10 · Alert &ge; {realResult.scoring_config.alert_threshold}
-                </span>
-              </div>
-              <div className="overflow-x-auto max-h-[260px] overflow-y-auto">
-                <table className="w-full text-left border-collapse text-[11px]">
-                  <thead>
-                    <tr className="border-b border-slate-800 text-slate-400">
-                      <th className="py-1.5 pr-2">Track</th>
-                      <th className="py-1.5 pr-2">Object</th>
-                      <th className="py-1.5 pr-2">Location</th>
-                      <th className="py-1.5 pr-2">First Seen</th>
-                      <th className="py-1.5 pr-2">Last Seen</th>
-                      <th className="py-1.5 pr-2">Frames</th>
-                      <th className="py-1.5 pr-2">Dwell</th>
-                      <th className="py-1.5 pr-2">Night(30)</th>
-                      <th className="py-1.5 pr-2">Stay(20)</th>
-                      <th className="py-1.5 pr-2">Repeat(10)</th>
-                      <th className="py-1.5">Score</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {realResult.tracks.map((t: any) => (
-                      <tr key={t.track_id} className="border-b border-slate-800/60 hover:bg-slate-900/40">
-                        <td className="py-1.5 pr-2 font-mono text-sky-300">#{t.track_id}</td>
-                        <td className="py-1.5 pr-2 font-semibold text-slate-100">{t.object_class}</td>
-                        <td className="py-1.5 pr-2 text-slate-300">{t.location}</td>
-                        <td className="py-1.5 pr-2 font-mono text-slate-300">{t.first_seen_time}</td>
-                        <td className="py-1.5 pr-2 font-mono text-slate-300">{t.last_seen_time}</td>
-                        <td className="py-1.5 pr-2 font-mono text-slate-400">{t.first_frame_id}&rarr;{t.last_frame_id}</td>
-                        <td className="py-1.5 pr-2 font-mono">{t.dwell_seconds}s</td>
-                        <td className="py-1.5 pr-2 font-mono">{t.score_parts.night}</td>
-                        <td className="py-1.5 pr-2 font-mono">{t.score_parts.long_stay}</td>
-                        <td className="py-1.5 pr-2 font-mono">{t.score_parts.repeat_visit}</td>
-                        <td className={`py-1.5 font-mono font-bold ${t.alert_triggered ? "text-rose-400" : "text-emerald-300"}`}>
-                          {t.score}/100
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       ) : mainTab === "alerts" ? (
         (() => {

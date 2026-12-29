@@ -843,8 +843,10 @@ def analyze_uploaded_drone_video(
                         {
                             "frame_id": frame_id,
                             "time": frame_time_lbl,
+                            "time_seconds": round(rel_sec, 2),
                             "annotated_bgr": annotated.copy(),
                             "obj_count": len(frame_items),
+                            "items": frame_items,
                         }
                     )
                     if len(frame_items) > peak_obj_count:
@@ -1141,6 +1143,123 @@ def analyze_uploaded_drone_video(
     for a in alerts:
         a["video_id"] = resolved_video_id
 
+    # Enrich alerts with SPS / ECS terms (0-1) & sort highest SPS first
+    act_by_tid = {str(r["track_id"]): r for r in prelim_activity}
+    supplied_tel = sum(
+        1 for val in (clean_start_time, location.strip() if location else "", altitude.strip() if altitude else "") if val
+    )
+    t_ecs = round(supplied_tel / 3.0, 3)
+    loc_low = clean_location.lower()
+    z_sps = (
+        1.0 if ("gate" in loc_low or "restricted" in loc_low)
+        else (0.5 if "parking" in loc_low else (0.0 if loc_low == "unknown" else 0.2))
+    )
+    t_sps = 1.0 if night_active else (0.2 if clean_start_time is not None else 0.0)
+
+    def _attach_sps_ecs(al: dict[str, Any], tid_list: list[str]) -> dict[str, Any]:
+        recs = [act_by_tid[str(tid)] for tid in tid_list if str(tid) in act_by_tid]
+        max_dur = max((r["duration"] for r in recs), default=0.0)
+        max_vis = max((r["visits"] for r in recs), default=1)
+        is_run_wand = any(
+            r.get("movement") in {"running", "wandering"} or r.get("is_wandering")
+            for r in recs
+        )
+        p_val = round(min(1.0, max_dur / 30.0), 3)
+        r_val = round(min(1.0, max(0, max_vis - 1) / 2.0), 3)
+        m_val = 1.0 if is_run_wand else 0.0
+        sps = round(0.30 * p_val + 0.25 * z_sps + 0.20 * t_sps + 0.15 * r_val + 0.10 * m_val, 3)
+
+        v_val = round(
+            sum(r["mean_confidence"] for r in recs) / len(recs) if recs else 0.0, 3
+        )
+        c_val = 1.0 if recs else 0.0
+        max_h = max((r.get("max_box_height", 0.0) for r in recs), default=0.0)
+        q_val = round(min(1.0, max_h / 64.0), 3)
+        ecs = round(0.40 * v_val + 0.30 * c_val + 0.20 * t_ecs + 0.10 * q_val, 3)
+
+        sev = "high" if sps >= 0.6 else ("medium" if sps >= 0.4 else "low")
+        needs_rev = bool(al.get("needs_review")) or (ecs < 0.6)
+        first_rec = recs[0] if recs else None
+        out = dict(al)
+        out["sps"] = sps
+        out["ecs"] = ecs
+        out["sps_terms"] = {"P": p_val, "Z": z_sps, "T": t_sps, "R": r_val, "M": m_val}
+        out["ecs_terms"] = {"V": v_val, "C": c_val, "T": t_ecs, "Q": q_val}
+        out["severity"] = al.get("severity") or sev
+        out["needs_review"] = needs_rev
+        out["colour"] = first_rec["colour"] if first_rec else "unknown"
+        out["snapshot_url"] = first_rec.get("best_frame_url") if first_rec else None
+        out["time_seconds"] = first_rec.get("first_seen_seconds", 0.0) if first_rec else 0.0
+        if first_rec and "first_seen_seconds" not in first_rec:
+            # parse MM:SS.s
+            try:
+                mm, ss = str(first_rec["first_seen"]).split(":")
+                out["time_seconds"] = round(int(mm) * 60 + float(ss), 2)
+            except Exception:
+                out["time_seconds"] = 0.0
+        return out
+
+    alerts = sorted(
+        [_attach_sps_ecs(a, [str(a.get("track_id", ""))]) for a in alerts],
+        key=lambda x: -x["sps"],
+    )
+    key_moment_alerts = sorted(
+        [_attach_sps_ecs(ka, [str(t) for t in ka.get("track_ids", [])]) for ka in key_moment_alerts],
+        key=lambda x: -x["sps"],
+    )
+
+    # Index sampled frames with video_id, time, objects, and why_saved
+    fidx_dir = out_root / "frame_index"
+    fidx_dir.mkdir(parents=True, exist_ok=True)
+    best_frame_ids = {r["best_frame"]: r["track_id"] for r in prelim_activity if r.get("best_frame")}
+    km_frame_ids = set(key_moment_vlm.get("frames", []))
+    frame_index: list[dict[str, Any]] = []
+    for pos, hitem in enumerate(annotated_history):
+        fid = hitem["frame_id"]
+        objs = []
+        for it in hitem["items"]:
+            rec = act_by_tid.get(str(it["track_id"]))
+            objs.append(
+                {
+                    "track_id": str(it["track_id"]),
+                    "type": it["object_class"],
+                    "colour": rec["colour"] if rec else "unclear",
+                    "activity": rec["activity"] if rec else "unknown",
+                }
+            )
+        reasons_saved: list[str] = []
+        if pos == peak_history_idx and hitem["obj_count"] > 0:
+            reasons_saved.append("Peak object count")
+        if fid in best_frame_ids:
+            reasons_saved.append(f"Best frame for Track #{best_frame_ids[fid]}")
+        if fid in km_frame_ids:
+            reasons_saved.append("Key-moment sequence frame")
+        if not reasons_saved and objs:
+            reasons_saved.append("Sampled frame with detections")
+        if not reasons_saved:
+            reasons_saved.append("Sampled timeline frame")
+
+        thumb_p = fidx_dir / f"{fid}.jpg"
+        cv2.imwrite(str(thumb_p), hitem["annotated_bgr"])
+        frame_index.append(
+            {
+                "video_id": resolved_video_id,
+                "frame_id": fid,
+                "time": hitem["time"],
+                "time_seconds": hitem["time_seconds"],
+                "objects": objs,
+                "object_count": len(objs),
+                "why_saved": "; ".join(reasons_saved),
+                "important": bool(
+                    (pos == peak_history_idx and hitem["obj_count"] > 0)
+                    or fid in best_frame_ids
+                    or fid in km_frame_ids
+                ),
+                "thumbnail_path": str(thumb_p),
+                "thumbnail_url": f"/api/upload-runs/{run_id}/frame-thumb/{fid}",
+            }
+        )
+
     return {
         "run_id": run_id,
         "video_id": resolved_video_id,
@@ -1167,6 +1286,7 @@ def analyze_uploaded_drone_video(
         },
         "track_merges": track_merges,
         "activity_log": prelim_activity,
+        "frame_index": frame_index,
         "tracks": track_logs,
         "alerts": alerts,
         "key_moment_vlm": key_moment_vlm,

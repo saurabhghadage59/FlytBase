@@ -817,6 +817,21 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                     return FileResponse(sp, media_type="image/jpeg")
         raise HTTPException(status_code=404, detail="Track snapshot not found.")
 
+    @app.get("/api/upload-runs/{run_id}/frame-thumb/{frame_id}")
+    def get_upload_frame_thumb(run_id: str, frame_id: str) -> FileResponse:
+        safe_id = sanitize_filename(run_id)
+        safe_fid = sanitize_filename(frame_id)
+        p = upload_runs_dir / f"{safe_id}.json"
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail="Upload run not found.")
+        info = json.loads(p.read_text(encoding="utf-8"))
+        for fitem in info.get("frame_index", []):
+            if str(fitem.get("frame_id")) == safe_fid and fitem.get("thumbnail_path"):
+                tp = Path(fitem["thumbnail_path"])
+                if tp.is_file():
+                    return FileResponse(tp, media_type="image/jpeg")
+        raise HTTPException(status_code=404, detail="Indexed frame thumbnail not found.")
+
     @app.post("/api/runs/start")
     def start_run(req: StartRunRequest, dataset: str = Query("real")) -> dict[str, Any]:
         if req.source_kind == "sample":
