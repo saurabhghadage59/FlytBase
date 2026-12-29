@@ -2,8 +2,9 @@
 FROM node:20-alpine AS frontend-build
 WORKDIR /frontend
 COPY frontend/package.json frontend/vite.config.ts frontend/tsconfig.json frontend/tailwind.config.js frontend/postcss.config.js frontend/index.html ./
+RUN npm install --fetch-retries=5 --fetch-retry-mintimeout=2000
 COPY frontend/src ./src
-RUN npm install && npm run build
+RUN npm run build
 
 FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
