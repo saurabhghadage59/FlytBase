@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
+
 import streamlit as st
 
 from drone_agent import (
@@ -12,6 +15,7 @@ from drone_agent import (
     init_db,
     load_simulated_file,
     one_sentence_summary,
+    process_video_upload,
     query_frames,
 )
 
@@ -58,6 +62,49 @@ with st.sidebar:
                 },
             )
             st.success(f"Added {res['frame_id']} via {res['analyzer_used']}")
+
+    st.subheader("3. Optional: Upload Short Video (VLM)")
+    with st.form("video_upload_form"):
+        uploaded_video = st.file_uploader(
+            "Short video (1 frame / 3s, max 10)",
+            type=["mp4", "avi", "mov", "mkv"],
+        )
+        v_time = st.text_input("Video Time (HH:MM)", value="12:00")
+        v_loc = st.text_input("Video Location", value="main gate")
+        v_submitted = st.form_submit_button("Analyze Video via VLM", use_container_width=True)
+        if v_submitted:
+            if uploaded_video is None:
+                st.warning("Please upload a video file first.")
+            else:
+                suffix = Path(uploaded_video.name).suffix or ".mp4"
+                tmp_path: Path | None = None
+                try:
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                        tmp.write(uploaded_video.read())
+                        tmp_path = Path(tmp.name)
+                    result = process_video_upload(
+                        conn,
+                        tmp_path,
+                        start_time_hhmm=v_time,
+                        location=v_loc,
+                        interval_seconds=3.0,
+                        max_frames=10,
+                    )
+                    if result["ingested"]:
+                        st.success(
+                            f"Sampled {result['extracted']} frame(s); "
+                            f"ingested {len(result['ingested'])} via VLM."
+                        )
+                    if result["errors"]:
+                        st.error(
+                            "Vision API error (no fallback/fake results created):\n\n"
+                            + "\n".join(result["errors"])
+                        )
+                except Exception as exc:
+                    st.error(f"Video analysis failed: {exc}")
+                finally:
+                    if tmp_path is not None:
+                        tmp_path.unlink(missing_ok=True)
 
 # Auto-seed 20 frames on first launch if empty
 if conn.execute("SELECT COUNT(*) FROM frames;").fetchone()[0] == 0:

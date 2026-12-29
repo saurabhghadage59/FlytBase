@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -10,8 +12,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import cv2
 import requests
 from dotenv import load_dotenv
+
+logger = logging.getLogger("drone_agent")
 
 DEFAULT_DB_PATH = Path(__file__).parent / "data" / "simple_drone_agent.db"
 DEFAULT_FRAMES_PATH = Path(__file__).parent / "data" / "simulated_frames_20.json"
@@ -43,6 +48,241 @@ class FrameAnalysis:
     location: str
     vehicle_label: str
     analyzer_used: str
+
+
+def _get_vlm_key() -> tuple[str, str, str]:
+    """Return configured VLM API key, model name, and base URL from .env."""
+    load_dotenv(Path(__file__).parent / ".env", override=False)
+    key = (
+        os.getenv("SENTINEL_VLM_API_KEY", "").strip()
+        or os.getenv("GEMINI_API_KEY", "").strip()
+        or os.getenv("OPENAI_API_KEY", "").strip()
+    )
+    model = os.getenv("SENTINEL_VLM_MODEL", "gemini-3.5-flash-lite").strip()
+    base_url = (
+        os.getenv(
+            "SENTINEL_VLM_BASE_URL",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+        )
+        .strip()
+        .rstrip("/")
+    )
+    return key, model, base_url
+
+
+def extract_video_frames(
+    video_path: Path | str,
+    interval_seconds: float = 3.0,
+    max_frames: int = 10,
+) -> list[tuple[int, float, bytes]]:
+    """Sample up to ``max_frames`` JPEG frames every ``interval_seconds`` from a video.
+
+    Args:
+        video_path: Path to the uploaded video file.
+        interval_seconds: Seconds between sampled frames (default 3.0).
+        max_frames: Maximum number of frames to extract (default 10).
+
+    Returns:
+        List of ``(sample_index, timestamp_offset_seconds, jpeg_bytes)`` tuples.
+
+    Raises:
+        ValueError: If the video cannot be opened or contains no readable frames.
+    """
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        raise ValueError(f"Could not open video file: {Path(video_path).name}")
+    try:
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+        if fps <= 0.0:
+            fps = 30.0
+        step = max(1, int(round(fps * interval_seconds)))
+        samples: list[tuple[int, float, bytes]] = []
+        frame_idx = 0
+        while len(samples) < max_frames:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if frame_idx % step == 0:
+                encoded_ok, buf = cv2.imencode(".jpg", frame)
+                if encoded_ok:
+                    samples.append((len(samples), frame_idx / fps, buf.tobytes()))
+            frame_idx += 1
+        if not samples:
+            raise ValueError("Video contained no readable frames.")
+        return samples
+    finally:
+        cap.release()
+
+
+def analyze_video_frame_vlm(
+    jpeg_bytes: bytes,
+    location: str,
+) -> tuple[FrameAnalysis, str]:
+    """Send one JPEG frame to the vision model from .env and parse strict JSON.
+
+    Args:
+        jpeg_bytes: Encoded JPEG image bytes.
+        location: User-supplied location string.
+
+    Returns:
+        Tuple of ``(FrameAnalysis, one_line_description)``.
+
+    Raises:
+        RuntimeError: If no API key is configured or the vision API call fails.
+    """
+    key, model, base_url = _get_vlm_key()
+    if not key:
+        raise RuntimeError(
+            "Vision API key is not configured in .env (set SENTINEL_VLM_API_KEY)."
+        )
+
+    b64 = base64.b64encode(jpeg_bytes).decode("ascii")
+    prompt = (
+        "Inspect this drone/security video frame and return ONLY a JSON object with keys: "
+        '"objects" (list of strings, e.g. ["person"], ["truck"], or ["unknown"]), '
+        '"colour" (primary object colour or "unknown" when unclear), '
+        '"activity" (brief activity like "loitering", "walking", "parked", "entering", or "unknown" when unclear), '
+        '"description" (one-line factual description, or "unknown" when unclear). '
+        "Never guess make, model, or identity when unclear."
+    )
+    try:
+        resp = requests.post(
+            f"{base_url}/chat/completions",
+            headers={
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": model,
+                "temperature": 0,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": f"data:image/jpeg;base64,{b64}"},
+                            },
+                        ],
+                    }
+                ],
+            },
+            timeout=25,
+        )
+        resp.raise_for_status()
+        raw_content = resp.json()["choices"][0]["message"]["content"]
+        data = json.loads(raw_content)
+        if not isinstance(data, dict):
+            raise ValueError("Vision API did not return a JSON object.")
+    except Exception as exc:
+        logger.warning("Vision API request failed: %s", exc)
+        raise RuntimeError(f"Vision API error: {exc}") from exc
+
+    raw_objs = data.get("objects", "unknown")
+    if isinstance(raw_objs, list):
+        cleaned_objs = [str(o).strip().lower() for o in raw_objs if str(o).strip()]
+        primary_obj = cleaned_objs[0] if cleaned_objs else "unknown"
+    else:
+        primary_obj = str(raw_objs or "unknown").strip().lower() or "unknown"
+
+    colour = str(data.get("colour") or "unknown").strip().lower() or "unknown"
+    activity = str(data.get("activity") or "unknown").strip().lower() or "unknown"
+    one_line = str(data.get("description") or "unknown").strip() or "unknown"
+
+    if primary_obj in VEHICLE_WORDS:
+        vehicle_label = (
+            f"{colour.title()} {primary_obj}".strip()
+            if colour != "unknown"
+            else primary_obj.title()
+        )
+    else:
+        vehicle_label = ""
+
+    analysis = FrameAnalysis(
+        obj=primary_obj,
+        colour=colour,
+        activity=activity,
+        location=location.strip().lower(),
+        vehicle_label=vehicle_label,
+        analyzer_used=f"VLM ({model})",
+    )
+    return analysis, one_line
+
+
+def _offset_hhmm(start_hhmm: str, offset_seconds: float) -> str:
+    """Add ``offset_seconds`` to an ``HH:MM`` string, wrapping at 24h."""
+    hh, mm = (int(x) for x in start_hhmm.split(":"))
+    total_mins = (hh * 60 + mm + int(round(offset_seconds / 60.0))) % (24 * 60)
+    return f"{total_mins // 60:02d}:{total_mins % 60:02d}"
+
+
+def process_video_upload(
+    conn: sqlite3.Connection,
+    video_path: Path | str,
+    start_time_hhmm: str,
+    location: str,
+    *,
+    x: float = 0.0,
+    y: float = 0.0,
+    altitude: float = 25.0,
+    interval_seconds: float = 3.0,
+    max_frames: int = 10,
+) -> dict[str, Any]:
+    """Sample frames every 3s (max 10), analyze via VLM, and ingest into the same index/rules.
+
+    Args:
+        conn: Open SQLite connection.
+        video_path: Path to the uploaded video.
+        start_time_hhmm: User-supplied start time in ``HH:MM`` format.
+        location: User-supplied location label.
+        x: Optional X coordinate (default 0.0).
+        y: Optional Y coordinate (default 0.0).
+        altitude: Optional altitude in meters (default 25.0).
+        interval_seconds: Frame sampling interval in seconds (default 3.0).
+        max_frames: Maximum sampled frames (default 10).
+
+    Returns:
+        Dict with ``extracted``, ``ingested``, and ``errors`` lists.
+    """
+    if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", start_time_hhmm.strip()):
+        raise ValueError("Time must be in HH:MM 24-hour format (e.g. 12:30 or 23:45).")
+    if not location.strip():
+        raise ValueError("Location is required.")
+
+    samples = extract_video_frames(
+        video_path, interval_seconds=interval_seconds, max_frames=max_frames
+    )
+    existing_count = conn.execute("SELECT COUNT(*) FROM frames;").fetchone()[0]
+    ingested: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    for idx, offset_sec, jpeg_bytes in samples:
+        try:
+            analysis, one_line = analyze_video_frame_vlm(jpeg_bytes, location)
+        except Exception as exc:
+            errors.append(f"Sample #{idx + 1} (+{offset_sec:.1f}s): {exc}")
+            continue
+
+        fid = f"VF{existing_count + idx + 1:02d}"
+        frame_time = _offset_hhmm(start_time_hhmm.strip(), offset_sec)
+        res = ingest_frame(
+            conn,
+            {
+                "frame_id": fid,
+                "time": frame_time,
+                "location": location.strip(),
+                "x": x,
+                "y": y,
+                "altitude": altitude,
+                "description": one_line,
+            },
+            analysis=analysis,
+        )
+        ingested.append({**res, "time": frame_time, "description": one_line})
+
+    return {"extracted": len(samples), "ingested": ingested, "errors": errors}
 
 
 def _get_llm_key() -> tuple[str, str, str]:
@@ -86,12 +326,17 @@ def analyze_frame(description: str, location: str) -> FrameAnalysis:
             )
             resp.raise_for_status()
             data = json.loads(resp.json()["choices"][0]["message"]["content"])
+            llm_obj = str(data.get("obj") or "unknown").lower()
+            llm_colour = str(data.get("colour") or "unknown").lower()
+            llm_vlabel = str(data.get("vehicle_label") or "").strip()
+            if llm_vlabel and llm_colour != "unknown" and llm_colour not in llm_vlabel.lower():
+                llm_vlabel = f"{llm_colour.title()} {llm_vlabel}"
             return FrameAnalysis(
-                obj=str(data.get("obj") or "unknown").lower(),
-                colour=str(data.get("colour") or "unknown").lower(),
+                obj=llm_obj,
+                colour=llm_colour,
                 activity=str(data.get("activity") or "spotted").lower(),
                 location=str(data.get("location") or location).lower(),
-                vehicle_label=str(data.get("vehicle_label") or "").strip(),
+                vehicle_label=llm_vlabel,
                 analyzer_used=f"LLM ({model})",
             )
         except Exception:
@@ -172,7 +417,11 @@ def _is_night_time(hhmm: str) -> bool:
     return mins >= 22 * 60 or mins < 6 * 60
 
 
-def ingest_frame(conn: sqlite3.Connection, frame: dict[str, Any]) -> dict[str, Any]:
+def ingest_frame(
+    conn: sqlite3.Connection,
+    frame: dict[str, Any],
+    analysis: FrameAnalysis | None = None,
+) -> dict[str, Any]:
     """Analyze, log with history, store in SQLite, and evaluate the 3 alert rules."""
     fid = str(frame["frame_id"])
     hhmm = str(frame["time"])
@@ -182,7 +431,8 @@ def ingest_frame(conn: sqlite3.Connection, frame: dict[str, Any]) -> dict[str, A
     alt = float(frame["altitude"])
     desc = str(frame["description"]).strip()
 
-    analysis = analyze_frame(desc, loc)
+    if analysis is None:
+        analysis = analyze_frame(desc, loc)
 
     # Count prior appearances of the same vehicle today for history note
     history_note = ""

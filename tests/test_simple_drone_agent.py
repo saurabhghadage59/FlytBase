@@ -3,18 +3,30 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
+import cv2
+import numpy as np
+import pytest
 from streamlit.testing.v1 import AppTest
 
 from drone_agent import (
     DEFAULT_FRAMES_PATH,
     answer_question,
+    extract_video_frames,
     ingest_frame,
     init_db,
     load_simulated_file,
     one_sentence_summary,
+    process_video_upload,
     query_frames,
 )
+
+
+@pytest.fixture(autouse=True)
+def _offline_text_demo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep deterministic text-frame tests offline and key-free."""
+    monkeypatch.setattr("drone_agent._get_llm_key", lambda: ("", "gpt-4o-mini", "https://api.openai.com/v1"))
 
 
 def test_truck_logged_correctly(tmp_path: Path) -> None:
@@ -90,3 +102,60 @@ def test_streamlit_app_renders_cleanly() -> None:
     at = AppTest.from_file("app.py", default_timeout=15)
     at.run()
     assert not at.exception
+
+
+def _make_test_video(path: Path, seconds: int = 7, fps: int = 5) -> Path:
+    writer = cv2.VideoWriter(
+        str(path), cv2.VideoWriter_fourcc(*"mp4v"), float(fps), (160, 120)
+    )
+    for i in range(seconds * fps):
+        frame = np.full((120, 160, 3), (i * 5) % 255, dtype=np.uint8)
+        writer.write(frame)
+    writer.release()
+    return path
+
+
+def test_video_sampling_every_3s_and_vlm_pipeline(tmp_path: Path) -> None:
+    vid = _make_test_video(tmp_path / "clip.mp4", seconds=7, fps=5)
+    samples = extract_video_frames(vid, interval_seconds=3.0, max_frames=10)
+    # 7s at 5fps = 35 frames; sampled at 0, 15, 30 -> 3 frames
+    assert len(samples) == 3
+
+    conn = init_db(tmp_path / "v.db")
+    mock_resp = MagicMock()
+    mock_resp.raise_for_status.return_value = None
+    mock_resp.json.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": '{"objects": ["person"], "colour": "dark", "activity": "loitering", "description": "Person loitering near main gate."}'
+                }
+            }
+        ]
+    }
+
+    with patch("drone_agent._get_vlm_key", return_value=("fake-key", "gemini-3.5-flash-lite", "https://example.com")), \
+         patch("drone_agent.requests.post", return_value=mock_resp):
+        res = process_video_upload(conn, vid, start_time_hhmm="23:50", location="main gate")
+
+    assert res["extracted"] == 3
+    assert len(res["ingested"]) == 3
+    assert res["errors"] == []
+    frames = query_frames(conn, obj_query="person")
+    assert len(frames) == 3
+    alerts = conn.execute("SELECT rule_name FROM alerts;").fetchall()
+    assert any("Nighttime" in a["rule_name"] for a in alerts)
+    assert "3 frame(s)" in one_sentence_summary(conn)
+
+
+def test_video_vlm_failure_shows_error_and_never_invents_result(tmp_path: Path) -> None:
+    vid = _make_test_video(tmp_path / "clip_fail.mp4", seconds=4, fps=5)
+    conn = init_db(tmp_path / "fail.db")
+
+    with patch("drone_agent._get_vlm_key", return_value=("", "gemini-3.5-flash-lite", "https://example.com")):
+        res = process_video_upload(conn, vid, start_time_hhmm="12:00", location="garage")
+
+    assert res["extracted"] >= 1
+    assert res["ingested"] == []
+    assert len(res["errors"]) == res["extracted"]
+    assert conn.execute("SELECT COUNT(*) FROM frames;").fetchone()[0] == 0
