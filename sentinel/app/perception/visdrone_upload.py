@@ -469,11 +469,7 @@ def describe_tracked_objects_vlm(
         )
         resp.raise_for_status()
         parsed = json.loads(resp.json()["choices"][0]["message"]["content"])
-        index_video_frames_fts(
-        resolved_video_id, run_id, frame_index, prelim_activity
-    )
-
-    return {
+        return {
             "status": "ok",
             "model": model,
             "people": parsed.get("people", []),
@@ -483,11 +479,7 @@ def describe_tracked_objects_vlm(
         }
     except Exception as exc:
         logger.warning("VLM crop analysis failed: %s", exc)
-        index_video_frames_fts(
-        resolved_video_id, run_id, frame_index, prelim_activity
-    )
-
-    return {
+        return {
             "status": "error",
             "model": model,
             "people": [],
