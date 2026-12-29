@@ -756,6 +756,15 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         upload_runs_dir.mkdir(parents=True, exist_ok=True)
+        vid_id = result.get("video_id", "")
+        if vid_id:
+            for old_json in upload_runs_dir.glob("*.json"):
+                try:
+                    old_data = json.loads(old_json.read_text(encoding="utf-8"))
+                    if old_data.get("video_id") == vid_id and old_json.stem != run_id:
+                        old_json.unlink(missing_ok=True)
+                except Exception:
+                    pass
         (upload_runs_dir / f"{run_id}.json").write_text(
             json.dumps(result, indent=2), encoding="utf-8"
         )

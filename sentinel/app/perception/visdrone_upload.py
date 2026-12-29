@@ -11,6 +11,7 @@ and optionally describes tracked people/vehicles via the .env vision model.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -79,7 +80,10 @@ class UploadScoringConfig:
     vehicle_conf: float = 0.25
     tile_grid: int = 2
     tile_overlap: float = 0.20
-    nms_iou_threshold: float = 0.45
+    nms_iou_threshold: float = 0.50
+    min_track_duration_seconds: float = 1.0
+    broken_track_max_gap_seconds: float = 2.0
+    broken_track_max_distance_px: float = 120.0
     target_fps: float = 5.0
     restricted_zone_points: int = 0
     night_points: int = 30
@@ -117,7 +121,10 @@ def load_upload_scoring_config(
         vehicle_conf=float(section.get("vehicle_conf", 0.25)),
         tile_grid=int(section.get("tile_grid", 2)),
         tile_overlap=float(section.get("tile_overlap", 0.20)),
-        nms_iou_threshold=float(section.get("nms_iou_threshold", 0.45)),
+        nms_iou_threshold=float(section.get("nms_iou_threshold", 0.50)),
+        min_track_duration_seconds=float(section.get("min_track_duration_seconds", 1.0)),
+        broken_track_max_gap_seconds=float(section.get("broken_track_max_gap_seconds", 2.0)),
+        broken_track_max_distance_px=float(section.get("broken_track_max_distance_px", 120.0)),
         target_fps=float(section.get("target_fps", 5.0)),
         restricted_zone_points=int(section.get("restricted_zone_points", 0)),
         night_points=int(section.get("night_points", 30)),
@@ -225,14 +232,14 @@ def _generate_tiles(
     return regions
 
 
-def detect_frame_tiled(
+def detect_frame_tiled_with_stats(
     model: Any,
     frame: np.ndarray,
     cfg: UploadScoringConfig,
     *,
     use_tiling: bool = True,
-) -> _DetBatch:
-    """Run VisDrone YOLO11m on overlapping tiles (or full frame) and merge duplicates."""
+) -> tuple[_DetBatch, int, int]:
+    """Run VisDrone YOLO11m on overlapping tiles and return ``(merged_batch, before_nms, after_nms)``."""
     height, width = frame.shape[:2]
     regions = (
         _generate_tiles(width, height, grid=cfg.tile_grid, overlap=cfg.tile_overlap)
@@ -269,9 +276,22 @@ def detect_frame_tiled(
             raw_confs.append(cval)
             raw_cls.append(CANONICAL_CLASS_IDS[mapped])
 
-    return merge_duplicate_boxes(
+    merged = merge_duplicate_boxes(
         raw_boxes, raw_confs, raw_cls, iou_threshold=cfg.nms_iou_threshold
     )
+    return merged, len(raw_boxes), len(merged)
+
+
+def detect_frame_tiled(
+    model: Any,
+    frame: np.ndarray,
+    cfg: UploadScoringConfig,
+    *,
+    use_tiling: bool = True,
+) -> _DetBatch:
+    """Run VisDrone YOLO11m on overlapping tiles (or full frame) and merge duplicates."""
+    merged, _, _ = detect_frame_tiled_with_stats(model, frame, cfg, use_tiling=use_tiling)
+    return merged
 
 
 def _fmt_rel_seconds(seconds: float) -> str:
@@ -507,10 +527,111 @@ def _transcode_h264_if_available(mp4_path: Path) -> None:
         tmp_out.unlink(missing_ok=True)
 
 
+def merge_broken_tracks(
+    tracks: dict[str, _TrackAccumulator],
+    *,
+    max_gap_seconds: float = 2.0,
+    max_distance_px: float = 120.0,
+) -> tuple[dict[str, _TrackAccumulator], list[dict[str, Any]]]:
+    """Merge broken track IDs when class matches, gap < 2s, close position, and disjoint frames."""
+    ordered = sorted(tracks.values(), key=lambda a: (a.first_sec, a.track_key))
+    kept: list[_TrackAccumulator] = []
+    merges: list[dict[str, Any]] = []
+
+    for cand in ordered:
+        cand_cls = cand.class_votes.most_common(1)[0][0]
+        cand_start = (cand.positions[0][1], cand.positions[0][2]) if cand.positions else None
+        cand_frames = set(cand.frame_ids)
+        target_acc: _TrackAccumulator | None = None
+        best_dist = max_distance_px + 1.0
+        best_gap = 0.0
+
+        for old in kept:
+            old_cls = old.class_votes.most_common(1)[0][0]
+            if old_cls != cand_cls:
+                continue
+            gap = cand.first_sec - old.last_sec
+            if not (0.0 < gap < max_gap_seconds):
+                continue
+            if not set(old.frame_ids).isdisjoint(cand_frames):
+                continue
+            old_end = (old.positions[-1][1], old.positions[-1][2]) if old.positions else None
+            if old_end is None or cand_start is None:
+                continue
+            dist = float(np.hypot(cand_start[0] - old_end[0], cand_start[1] - old_end[1]))
+            if dist <= max_distance_px and dist < best_dist:
+                best_dist = dist
+                best_gap = gap
+                target_acc = old
+
+        if target_acc is None:
+            kept.append(cand)
+            continue
+
+        target_acc.class_votes.update(cand.class_votes)
+        target_acc.last_sec = max(target_acc.last_sec, cand.last_sec)
+        target_acc.last_frame_id = cand.last_frame_id
+        for fid in cand.frame_ids:
+            if not target_acc.frame_ids or target_acc.frame_ids[-1] != fid:
+                target_acc.frame_ids.append(fid)
+        target_acc.seen_secs.extend(cand.seen_secs)
+        target_acc.positions.extend(cand.positions)
+        target_acc.confs.extend(cand.confs)
+        target_acc.box_heights.extend(cand.box_heights)
+        target_acc.nearby_map.update(cand.nearby_map)
+        target_acc.max_conf = max(target_acc.max_conf, cand.max_conf)
+        if cand.best_conf > target_acc.best_conf and cand.best_frame_bgr is not None:
+            target_acc.best_conf = cand.best_conf
+            target_acc.best_frame_id = cand.best_frame_id
+            target_acc.best_frame_bgr = cand.best_frame_bgr
+        for c_img in cand.crops:
+            if len(target_acc.crops) < 4:
+                target_acc.crops.append(c_img)
+
+        merges.append(
+            {
+                "from_track_id": cand.track_key,
+                "to_track_id": target_acc.track_key,
+                "object_class": cand_cls,
+                "gap_seconds": round(best_gap, 3),
+                "distance_px": round(best_dist, 1),
+                "reason": "Same class, gap < 2s, close position, disjoint frames",
+            }
+        )
+
+    return {a.track_key: a for a in kept}, merges
+
+
+def _deduplicate_key_moment_alerts(
+    video_id: str,
+    raw_alerts: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Keep one alert per (video_id, rule, object/group), extending frames and reasons."""
+    grouped: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for al in raw_alerts:
+        obj_key = ",".join(sorted(str(t) for t in al.get("track_ids", [])))
+        key = (video_id, str(al.get("rule", "")), obj_key)
+        if key not in grouped:
+            item = dict(al)
+            item["video_id"] = video_id
+            item["frames"] = list(dict.fromkeys(al.get("frames", [])))
+            grouped[key] = item
+        else:
+            existing = grouped[key]
+            existing["frames"] = list(
+                dict.fromkeys(existing.get("frames", []) + al.get("frames", []))
+            )
+            if al.get("needs_review"):
+                existing["needs_review"] = True
+                existing["status"] = "needs review"
+    return list(grouped.values())
+
+
 def analyze_uploaded_drone_video(
     video_path: Path | str,
     run_id: str,
     *,
+    video_id: str | None = None,
     location: str | None = None,
     start_time_hhmm: str | None = None,
     altitude: str | None = None,
@@ -536,6 +657,9 @@ def analyze_uploaded_drone_video(
         raise FileNotFoundError(f"VisDrone model weights not found: {model_file}")
 
     src = Path(video_path)
+    if not src.is_file():
+        raise ValueError(f"Unable to open uploaded video: {src.name}")
+    resolved_video_id = video_id or f"VID-{hashlib.sha256(src.read_bytes()).hexdigest()[:10].upper()}"
     cap = cv2.VideoCapture(str(src))
     if not cap.isOpened():
         raise ValueError(f"Unable to open uploaded video: {src.name}")
@@ -581,6 +705,8 @@ def analyze_uploaded_drone_video(
         tracks: dict[str, _TrackAccumulator] = {}
         class_detection_counts: Counter[str] = Counter()
         total_detections = 0
+        boxes_before_nms = 0
+        boxes_after_nms = 0
         processed_frames = 0
         frame_idx = 0
         best_vlm_frame: np.ndarray | None = None
@@ -602,7 +728,11 @@ def analyze_uploaded_drone_video(
                     frame_id = f"F{processed_frames:04d}"
                     rel_sec = frame_idx / src_fps
 
-                    det_batch = detect_frame_tiled(model, frame, cfg, use_tiling=True)
+                    det_batch, raw_cnt, nms_cnt = detect_frame_tiled_with_stats(
+                        model, frame, cfg, use_tiling=True
+                    )
+                    boxes_before_nms += raw_cnt
+                    boxes_after_nms += nms_cnt
                     tracked_rows = tracker.update(det_batch, frame)
                     annotated = frame.copy()
                     frame_items: list[dict[str, Any]] = []
@@ -730,6 +860,22 @@ def analyze_uploaded_drone_video(
 
     _transcode_h264_if_available(annotated_video_path)
 
+    tracks_before_merge = len(tracks)
+    tracks, track_merges = merge_broken_tracks(
+        tracks,
+        max_gap_seconds=cfg.broken_track_max_gap_seconds,
+        max_distance_px=cfg.broken_track_max_distance_px,
+    )
+    tracks_after_merge = len(tracks)
+
+    # Ignore tracks seen for under 1 second
+    tracks = {
+        tid: acc
+        for tid, acc in tracks.items()
+        if (acc.last_sec - acc.first_sec) >= cfg.min_track_duration_seconds
+    }
+    tracks_after_min_duration = len(tracks)
+
     vlm_analysis = (
         describe_tracked_objects_vlm(best_vlm_frame, best_vlm_items)
         if (run_vlm and best_vlm_frame is not None and best_vlm_items)
@@ -783,12 +929,13 @@ def analyze_uploaded_drone_video(
         parsed_obs = [
             KeyMomentObservation.model_validate(o) for o in key_moment_vlm["observations"]
         ]
-        key_moment_alerts = evaluate_key_moment_alerts(
+        raw_km_alerts = evaluate_key_moment_alerts(
             parsed_obs,
             track_stats,
             key_moment_vlm.get("frames", []),
             is_night=night_active,
         )
+        key_moment_alerts = _deduplicate_key_moment_alerts(resolved_video_id, raw_km_alerts)
 
     track_logs: list[dict[str, Any]] = []
     alerts: list[dict[str, Any]] = []
@@ -929,6 +1076,7 @@ def analyze_uploaded_drone_video(
 
         prelim_activity.append(
             {
+                "video_id": resolved_video_id,
                 "track_id": tid_key,
                 "type": obj_type,
                 "colour": "unclear",
@@ -956,13 +1104,25 @@ def analyze_uploaded_drone_video(
             }
         )
 
+    gemini_calls = 0
+    gemini_cache_hits = 0
     if run_vlm and prelim_activity:
         selected_ids = set(select_important_tracks_for_vlm(prelim_activity, max_tracks=20))
         for rec in prelim_activity:
             if rec["track_id"] not in selected_ids:
                 continue
             acc = tracks[rec["track_id"]]
-            vlm_out = describe_track_crops_vlm(rec["track_id"], rec["type"], acc.crops)
+            vlm_out = describe_track_crops_vlm(
+                rec["track_id"],
+                rec["type"],
+                acc.crops,
+                video_id=resolved_video_id,
+                movement_activity=rec["movement"],
+            )
+            if vlm_out.get("api_called"):
+                gemini_calls += 1
+            if vlm_out.get("cache_hit"):
+                gemini_cache_hits += 1
             rec["colour"] = vlm_out["colour"]
             rec["description"] = vlm_out["description"]
             rec["vlm_status"] = vlm_out["vlm_status"]
@@ -971,8 +1131,19 @@ def analyze_uploaded_drone_video(
             if "429" in vlm_out.get("description", "") or vlm_out["vlm_status"] == "rate_limited":
                 break
 
+    if vlm_analysis.get("status") in {"ok", "error"}:
+        gemini_calls += 1
+    if key_moment_vlm.get("status") in {"ok", "rejected"}:
+        gemini_calls += 1
+
+    for t in track_logs:
+        t["video_id"] = resolved_video_id
+    for a in alerts:
+        a["video_id"] = resolved_video_id
+
     return {
         "run_id": run_id,
+        "video_id": resolved_video_id,
         "video_name": src.name,
         "model": f"{cfg.model_repo} (best.pt, imgsz={cfg.imgsz}, person_conf={cfg.person_conf}, vehicle_conf={cfg.vehicle_conf}, 2x2 tiled + ByteTrack)",
         "model_classes": model_classes,
@@ -982,11 +1153,19 @@ def analyze_uploaded_drone_video(
         "counts": {
             "frames_processed": processed_frames,
             "total_detections": total_detections,
+            "boxes_before_nms": boxes_before_nms,
+            "boxes_after_nms": boxes_after_nms,
+            "tracks_before_merge": tracks_before_merge,
+            "tracks_after_merge": tracks_after_merge,
+            "tracks_after_min_duration": tracks_after_min_duration,
             "unique_tracks": len(track_logs),
             "unique_tracks_by_class": dict(unique_class_counts),
             "detections_by_class": dict(class_detection_counts),
             "alerts": len(alerts),
+            "gemini_calls": gemini_calls,
+            "gemini_cache_hits": gemini_cache_hits,
         },
+        "track_merges": track_merges,
         "activity_log": prelim_activity,
         "tracks": track_logs,
         "alerts": alerts,

@@ -85,8 +85,12 @@ def describe_track_crops_vlm(
     track_id: str,
     obj_type: str,
     crops_bgr: list[np.ndarray],
-) -> dict[str, str]:
-    """Send 3-4 crops of one track to Gemini (.env) for colour, activity, description."""
+    *,
+    video_id: str = "",
+    movement_activity: str = "",
+    cache_path: Path | None = None,
+) -> dict[str, Any]:
+    """Send 3-4 crops of one track to Gemini (.env), cached per (video_id, track_id, activity)."""
     load_dotenv(PROJECT_ROOT / ".env", override=False)
     key = (
         os.getenv("SENTINEL_VLM_API_KEY", "").strip()
@@ -102,12 +106,29 @@ def describe_track_crops_vlm(
         .strip()
         .rstrip("/")
     )
+    cpath = cache_path or (PROJECT_ROOT / "data" / "processing" / "track_vlm_cache.json")
+    cache_key = f"{video_id}::{track_id}::{movement_activity}"
+    if cpath.is_file():
+        try:
+            cache_data = json.loads(cpath.read_text(encoding="utf-8"))
+        except Exception:
+            cache_data = {}
+    else:
+        cache_data = {}
+    if video_id and cache_key in cache_data:
+        cached = dict(cache_data[cache_key])
+        cached["cache_hit"] = True
+        cached["api_called"] = False
+        return cached
+
     if not key or not crops_bgr:
         return {
             "colour": "unclear",
             "activity": "unclear",
             "description": "unclear" if key else "VLM key not configured",
             "vlm_status": "no_key" if not key else "no_crops",
+            "cache_hit": False,
+            "api_called": False,
         }
 
     prompt = (
@@ -152,12 +173,24 @@ def describe_track_crops_vlm(
         parsed = TrackCropVLMResponse.model_validate_json(
             resp.json()["choices"][0]["message"]["content"]
         )
-        return {
+        result = {
             "colour": parsed.colour.strip(),
             "activity": parsed.activity.strip(),
             "description": parsed.description.strip(),
             "vlm_status": f"ok:{model}",
+            "cache_hit": False,
+            "api_called": True,
         }
+        if video_id:
+            cache_data[cache_key] = {
+                "colour": result["colour"],
+                "activity": result["activity"],
+                "description": result["description"],
+                "vlm_status": result["vlm_status"],
+            }
+            cpath.parent.mkdir(parents=True, exist_ok=True)
+            cpath.write_text(json.dumps(cache_data, indent=2), encoding="utf-8")
+        return result
     except Exception as exc:
         logger.warning("Track #%s VLM crop call failed: %s", track_id, exc)
         return {
@@ -165,6 +198,8 @@ def describe_track_crops_vlm(
             "activity": "unclear",
             "description": f"VLM error: {type(exc).__name__}",
             "vlm_status": "error",
+            "cache_hit": False,
+            "api_called": True,
         }
 
 

@@ -113,7 +113,10 @@ upload_security_scoring:
   vehicle_conf: 0.25
   tile_grid: 2
   tile_overlap: 0.20
-  nms_iou_threshold: 0.45
+  nms_iou_threshold: 0.50
+  min_track_duration_seconds: 1.0
+  broken_track_max_gap_seconds: 2.0
+  broken_track_max_distance_px: 120.0
   target_fps: 5.0
   restricted_zone_points: 0
   night_points: 30
