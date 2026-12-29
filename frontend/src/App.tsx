@@ -217,6 +217,19 @@ export default function App() {
 
   useEffect(() => () => stopLiveCamera(), []);
 
+  useEffect(() => {
+    const video = camVideoRef.current;
+    const stream = camStreamRef.current;
+    if (mainTab === "monitor" && inputMode === "camera" && video && stream) {
+      if (video.srcObject !== stream) {
+        video.srcObject = stream;
+      }
+      video.muted = true;
+      video.playsInline = true;
+      video.play().catch(() => {});
+    }
+  }, [mainTab, inputMode, camActive, camStatus]);
+
   const drawCameraOverlay = (dets: Array<Record<string, any>>) => {
     const video = camVideoRef.current;
     const canvas = camOverlayRef.current;
@@ -304,6 +317,8 @@ export default function App() {
 
   const startLiveCamera = async () => {
     stopLiveCamera();
+    setMainTab("monitor");
+    setInputMode("camera");
     setCamError(null);
     setError(null);
     setCamDetections([]);
@@ -337,7 +352,9 @@ export default function App() {
       camStreamRef.current = stream;
       if (camVideoRef.current) {
         camVideoRef.current.srcObject = stream;
-        await camVideoRef.current.play();
+        camVideoRef.current.muted = true;
+        camVideoRef.current.playsInline = true;
+        await camVideoRef.current.play().catch(() => {});
       }
       const devs = await navigator.mediaDevices.enumerateDevices();
       setCameras(devs.filter((d) => d.kind === "videoinput"));
@@ -858,7 +875,10 @@ export default function App() {
               Video / Upload
             </button>
             <button
-              onClick={() => setInputMode("camera")}
+              onClick={() => {
+                setMainTab("monitor");
+                setInputMode("camera");
+              }}
               className={`px-2 py-1 rounded text-[11px] font-semibold flex items-center gap-1 ${inputMode === "camera" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : "text-slate-400 hover:text-slate-200"}`}
             >
               <Camera size={11} /> Live Camera
@@ -1552,11 +1572,15 @@ export default function App() {
                     autoPlay
                     playsInline
                     muted
-                    className="w-full max-h-[360px] object-contain bg-black"
+                    onLoadedMetadata={() => {
+                      camVideoRef.current?.play().catch(() => {});
+                      drawCameraOverlay(camDetections);
+                    }}
+                    className="w-full h-[360px] min-h-[320px] object-contain bg-black"
                   />
                   <canvas
                     ref={camOverlayRef}
-                    className="absolute inset-0 w-full h-full pointer-events-none object-contain"
+                    className="absolute inset-0 w-full h-full pointer-events-none object-contain bg-transparent"
                   />
                   <div className="absolute top-2 left-2 flex flex-wrap gap-1.5">
                     <span className={`px-2 py-0.5 rounded bg-black/80 border text-[10px] font-mono ${camStatus === "streaming" ? "border-emerald-500/50 text-emerald-300" : "border-slate-700 text-slate-300"}`}>
