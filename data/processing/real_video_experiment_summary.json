@@ -1,0 +1,38 @@
+{
+  "processing_id": "RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20",
+  "video_id": "VID-452B11B7E0EF",
+  "status": "completed",
+  "started_at": "2026-12-28T09:01:14.645635Z",
+  "completed_at": "2026-12-28T09:01:22.001397Z",
+  "total_extracted_frames": 27,
+  "total_processed_frames": 27,
+  "total_detection_instances": 13,
+  "person_detection_count": 8,
+  "vehicle_detection_count": 5,
+  "other_detection_count": 0,
+  "class_counts": {
+    "person": 8,
+    "car": 4,
+    "bicycle": 1
+  },
+  "execution_device": "cpu",
+  "model_name": "yolo11n.pt (ultralytics 8.4.264)",
+  "processing_duration_seconds": 7.355,
+  "video_metadata": {
+    "video_id": "VID-452B11B7E0EF",
+    "original_filename": "person-bicycle-car-detection.mp4",
+    "stored_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\VID-452B11B7E0EF.mp4",
+    "file_size_bytes": 6031199,
+    "duration_seconds": 53.917,
+    "width": 768,
+    "height": 432,
+    "fps": 12.0,
+    "total_frame_count": 647,
+    "video_format": "mp4",
+    "status": "validated",
+    "uploaded_at": "2026-12-28T09:01:15.360817Z",
+    "sha256_prefix": "452b11b7e0ef",
+    "limitations": []
+  },
+  "errors": []
+}

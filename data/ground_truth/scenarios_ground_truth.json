@@ -1,0 +1,229 @@
+{
+  "dataset_version": "1.0.0",
+  "generated_for_stage": "stage_1",
+  "notes": "Ground-truth scenario metadata kept strictly separate from runtime frame inputs. Repeated sightings never imply confirmed personal or vehicle identity.",
+  "summary_counts": {
+    "total_frame_input_records": 132,
+    "unique_frame_records": 128,
+    "duplicate_frame_records": 4,
+    "telemetry_records": 118,
+    "frames_with_missing_telemetry_id": 10
+  },
+  "scenarios": {
+    "normal_property_activity": {
+      "frame_ids": [
+        "FRM-0001",
+        "FRM-0002",
+        "FRM-0003",
+        "FRM-0004",
+        "FRM-0005",
+        "FRM-0006",
+        "FRM-0007",
+        "FRM-0008",
+        "FRM-0009",
+        "FRM-0010",
+        "FRM-0011",
+        "FRM-0012",
+        "FRM-0013",
+        "FRM-0014",
+        "FRM-0015",
+        "FRM-0016",
+        "FRM-0017",
+        "FRM-0018",
+        "FRM-0019",
+        "FRM-0020",
+        "FRM-0021",
+        "FRM-0022",
+        "FRM-0023",
+        "FRM-0024"
+      ],
+      "description": "Routine daytime personnel and delivery activity in non-restricted zones.",
+      "expected_characteristics": [
+        "daytime_hours",
+        "non_restricted_zones",
+        "normal_baseline"
+      ]
+    },
+    "person_near_restricted_zone": {
+      "frame_ids": [
+        "FRM-0025",
+        "FRM-0026",
+        "FRM-0027",
+        "FRM-0028",
+        "FRM-0029",
+        "FRM-0030",
+        "FRM-0031",
+        "FRM-0032",
+        "FRM-0033",
+        "FRM-0034",
+        "FRM-0035",
+        "FRM-0036",
+        "FRM-0037",
+        "FRM-0038",
+        "FRM-0039",
+        "FRM-0040"
+      ],
+      "description": "Unidentified person observed near restricted gate and control-room exterior.",
+      "expected_characteristics": [
+        "restricted_zone",
+        "person_category",
+        "identity_not_confirmed"
+      ]
+    },
+    "repeated_vehicle_sightings": {
+      "frame_ids": [
+        "FRM-0041",
+        "FRM-0042",
+        "FRM-0043",
+        "FRM-0044",
+        "FRM-0045",
+        "FRM-0046",
+        "FRM-0047",
+        "FRM-0048",
+        "FRM-0049",
+        "FRM-0050",
+        "FRM-0051",
+        "FRM-0052",
+        "FRM-0053",
+        "FRM-0054",
+        "FRM-0055",
+        "FRM-0056",
+        "FRM-0057",
+        "FRM-0058"
+      ],
+      "description": "Multiple sightings of visually similar vehicles across zones without asserting identity match.",
+      "expected_characteristics": [
+        "vehicle_category",
+        "multi_zone",
+        "no_confirmed_vehicle_identity"
+      ]
+    },
+    "restricted_hours_activity": {
+      "frame_ids": [
+        "FRM-0059",
+        "FRM-0060",
+        "FRM-0061",
+        "FRM-0062",
+        "FRM-0063",
+        "FRM-0064",
+        "FRM-0065",
+        "FRM-0066",
+        "FRM-0067",
+        "FRM-0068",
+        "FRM-0069",
+        "FRM-0070",
+        "FRM-0071",
+        "FRM-0072",
+        "FRM-0073",
+        "FRM-0074",
+        "FRM-0075",
+        "FRM-0076"
+      ],
+      "description": "Observations captured during configured restricted hours (20:00-06:00 UTC).",
+      "expected_characteristics": [
+        "restricted_hours",
+        "mixed_zones"
+      ]
+    },
+    "person_or_vehicle_departure": {
+      "frame_ids": [
+        "FRM-0077",
+        "FRM-0078",
+        "FRM-0079",
+        "FRM-0080",
+        "FRM-0081",
+        "FRM-0082",
+        "FRM-0083",
+        "FRM-0084",
+        "FRM-0085",
+        "FRM-0086",
+        "FRM-0087",
+        "FRM-0088",
+        "FRM-0089",
+        "FRM-0090"
+      ],
+      "description": "Frames showing persons or vehicles moving away from or exiting monitored zones.",
+      "expected_characteristics": [
+        "exit_direction",
+        "departure_sequence"
+      ]
+    },
+    "missing_telemetry": {
+      "frame_ids": [
+        "FRM-0091",
+        "FRM-0092",
+        "FRM-0093",
+        "FRM-0094",
+        "FRM-0095",
+        "FRM-0096",
+        "FRM-0097",
+        "FRM-0098",
+        "FRM-0099",
+        "FRM-0100",
+        "FRM-0101",
+        "FRM-0102",
+        "FRM-0103",
+        "FRM-0104"
+      ],
+      "description": "Frames with missing telemetry_id references and frames with partial telemetry fields.",
+      "expected_characteristics": [
+        "null_telemetry_id",
+        "partial_telemetry_distinct_from_zero"
+      ]
+    },
+    "out_of_order_timestamps": {
+      "frame_ids": [
+        "FRM-0105",
+        "FRM-0106",
+        "FRM-0107",
+        "FRM-0108",
+        "FRM-0109",
+        "FRM-0110",
+        "FRM-0111",
+        "FRM-0112",
+        "FRM-0113",
+        "FRM-0114",
+        "FRM-0115",
+        "FRM-0116"
+      ],
+      "description": "Frames appended out of chronological order relative to preceding records.",
+      "expected_characteristics": [
+        "non_monotonic_ingestion_order"
+      ]
+    },
+    "incomplete_or_conflicting_observations": {
+      "frame_ids": [
+        "FRM-0117",
+        "FRM-0118",
+        "FRM-0119",
+        "FRM-0120",
+        "FRM-0121",
+        "FRM-0122",
+        "FRM-0123",
+        "FRM-0124",
+        "FRM-0125",
+        "FRM-0126",
+        "FRM-0127",
+        "FRM-0128"
+      ],
+      "description": "Frames with glare, occlusion, missing object category, or conflicting directional cues.",
+      "expected_characteristics": [
+        "incomplete_or_conflicting",
+        "low_visibility"
+      ]
+    },
+    "duplicate_frames": {
+      "frame_ids": [
+        "FRM-0004",
+        "FRM-0029",
+        "FRM-0046",
+        "FRM-0073"
+      ],
+      "description": "Exact duplicate frame_id entries intentionally appended to test idempotent ingestion.",
+      "expected_characteristics": [
+        "duplicate_frame_id",
+        "skip_on_ingest"
+      ]
+    }
+  }
+}

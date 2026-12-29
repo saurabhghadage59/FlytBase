@@ -1,0 +1,374 @@
+{
+  "temporal": {
+    "observations_considered": 27,
+    "events_created": 27,
+    "events_updated": 0,
+    "observations_linked_existing": 0,
+    "observations_created_new": 27,
+    "observations_uncertain_split": 0,
+    "lifecycle_transitions_recorded": 27,
+    "events_archived": 0
+  },
+  "scoring": {
+    "events_scored": 27,
+    "evidence_bundles_saved": 27,
+    "rule_evaluations_recorded": 135,
+    "alerts_created": 0,
+    "alerts_deduplicated_updated": 0,
+    "alerts_by_rule": {},
+    "severity_distribution": {
+      "NORMAL": 27
+    }
+  },
+  "trace_total_frames": 27,
+  "trace_with_detections": 10,
+  "detection_frames": [
+    {
+      "video_id": "VID-452B11B7E0EF",
+      "frame_id": "VID-452B11B7E0EF-F00002",
+      "original_frame_index": 24,
+      "source_timestamp_ms": 2000.0,
+      "original_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\original\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00002.jpg",
+      "annotated_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\annotated\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00002_annotated.jpg",
+      "observation_id": "OBS-VID-452B11B7E0EF-F00002",
+      "object_category": "person",
+      "detector_confidence": 0.9081,
+      "telemetry_status": "missing",
+      "quality": "complete",
+      "event_id": "EVT-0002",
+      "event_status": "observed",
+      "sps": 13.75,
+      "ecs": 80.5,
+      "severity_band": "NORMAL",
+      "bundle_id": "BND-EVT-0002",
+      "detection_count": 1,
+      "alert_count": 0,
+      "detections": [
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00002-001",
+          "class_name": "person",
+          "confidence": 0.9081,
+          "x_min": 520.53,
+          "y_min": 325.14,
+          "x_max": 579.39,
+          "y_max": 432.0
+        }
+      ]
+    },
+    {
+      "video_id": "VID-452B11B7E0EF",
+      "frame_id": "VID-452B11B7E0EF-F00003",
+      "original_frame_index": 48,
+      "source_timestamp_ms": 4000.0,
+      "original_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\original\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00003.jpg",
+      "annotated_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\annotated\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00003_annotated.jpg",
+      "observation_id": "OBS-VID-452B11B7E0EF-F00003",
+      "object_category": "person",
+      "detector_confidence": 0.8975,
+      "telemetry_status": "missing",
+      "quality": "complete",
+      "event_id": "EVT-0003",
+      "event_status": "observed",
+      "sps": 13.75,
+      "ecs": 80.5,
+      "severity_band": "NORMAL",
+      "bundle_id": "BND-EVT-0003",
+      "detection_count": 1,
+      "alert_count": 0,
+      "detections": [
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00003-001",
+          "class_name": "person",
+          "confidence": 0.8975,
+          "x_min": 585.71,
+          "y_min": 200.73,
+          "x_max": 641.2,
+          "y_max": 298.48
+        }
+      ]
+    },
+    {
+      "video_id": "VID-452B11B7E0EF",
+      "frame_id": "VID-452B11B7E0EF-F00004",
+      "original_frame_index": 72,
+      "source_timestamp_ms": 6000.0,
+      "original_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\original\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00004.jpg",
+      "annotated_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\annotated\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00004_annotated.jpg",
+      "observation_id": "OBS-VID-452B11B7E0EF-F00004",
+      "object_category": "person",
+      "detector_confidence": 0.604,
+      "telemetry_status": "missing",
+      "quality": "complete",
+      "event_id": "EVT-0004",
+      "event_status": "observed",
+      "sps": 13.75,
+      "ecs": 80.5,
+      "severity_band": "NORMAL",
+      "bundle_id": "BND-EVT-0004",
+      "detection_count": 1,
+      "alert_count": 0,
+      "detections": [
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00004-001",
+          "class_name": "person",
+          "confidence": 0.604,
+          "x_min": 695.41,
+          "y_min": 132.5,
+          "x_max": 747.96,
+          "y_max": 221.16
+        }
+      ]
+    },
+    {
+      "video_id": "VID-452B11B7E0EF",
+      "frame_id": "VID-452B11B7E0EF-F00010",
+      "original_frame_index": 216,
+      "source_timestamp_ms": 18000.0,
+      "original_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\original\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00010.jpg",
+      "annotated_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\annotated\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00010_annotated.jpg",
+      "observation_id": "OBS-VID-452B11B7E0EF-F00010",
+      "object_category": "vehicle",
+      "detector_confidence": 0.9073,
+      "telemetry_status": "missing",
+      "quality": "complete",
+      "event_id": "EVT-0010",
+      "event_status": "observed",
+      "sps": 13.75,
+      "ecs": 80.5,
+      "severity_band": "NORMAL",
+      "bundle_id": "BND-EVT-0010",
+      "detection_count": 1,
+      "alert_count": 0,
+      "detections": [
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00010-001",
+          "class_name": "car",
+          "confidence": 0.9073,
+          "x_min": 0.3,
+          "y_min": 105.33,
+          "x_max": 158.81,
+          "y_max": 239.12
+        }
+      ]
+    },
+    {
+      "video_id": "VID-452B11B7E0EF",
+      "frame_id": "VID-452B11B7E0EF-F00014",
+      "original_frame_index": 312,
+      "source_timestamp_ms": 26000.0,
+      "original_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\original\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00014.jpg",
+      "annotated_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\annotated\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00014_annotated.jpg",
+      "observation_id": "OBS-VID-452B11B7E0EF-F00014",
+      "object_category": "person",
+      "detector_confidence": 0.3884,
+      "telemetry_status": "missing",
+      "quality": "complete",
+      "event_id": "EVT-0014",
+      "event_status": "observed",
+      "sps": 13.75,
+      "ecs": 80.5,
+      "severity_band": "NORMAL",
+      "bundle_id": "BND-EVT-0014",
+      "detection_count": 1,
+      "alert_count": 0,
+      "detections": [
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00014-001",
+          "class_name": "person",
+          "confidence": 0.3884,
+          "x_min": 520.06,
+          "y_min": 0.07,
+          "x_max": 562.48,
+          "y_max": 54.7
+        }
+      ]
+    },
+    {
+      "video_id": "VID-452B11B7E0EF",
+      "frame_id": "VID-452B11B7E0EF-F00015",
+      "original_frame_index": 336,
+      "source_timestamp_ms": 28000.0,
+      "original_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\original\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00015.jpg",
+      "annotated_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\annotated\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00015_annotated.jpg",
+      "observation_id": "OBS-VID-452B11B7E0EF-F00015",
+      "object_category": "person",
+      "detector_confidence": 0.3366,
+      "telemetry_status": "missing",
+      "quality": "complete",
+      "event_id": "EVT-0015",
+      "event_status": "observed",
+      "sps": 13.75,
+      "ecs": 80.5,
+      "severity_band": "NORMAL",
+      "bundle_id": "BND-EVT-0015",
+      "detection_count": 1,
+      "alert_count": 0,
+      "detections": [
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00015-001",
+          "class_name": "person",
+          "confidence": 0.3366,
+          "x_min": 662.04,
+          "y_min": 22.98,
+          "x_max": 699.29,
+          "y_max": 71.4
+        }
+      ]
+    },
+    {
+      "video_id": "VID-452B11B7E0EF",
+      "frame_id": "VID-452B11B7E0EF-F00022",
+      "original_frame_index": 504,
+      "source_timestamp_ms": 42000.0,
+      "original_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\original\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00022.jpg",
+      "annotated_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\annotated\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00022_annotated.jpg",
+      "observation_id": "OBS-VID-452B11B7E0EF-F00022",
+      "object_category": "person",
+      "detector_confidence": 0.762,
+      "telemetry_status": "missing",
+      "quality": "complete",
+      "event_id": "EVT-0022",
+      "event_status": "observed",
+      "sps": 13.75,
+      "ecs": 80.5,
+      "severity_band": "NORMAL",
+      "bundle_id": "BND-EVT-0022",
+      "detection_count": 1,
+      "alert_count": 0,
+      "detections": [
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00022-001",
+          "class_name": "person",
+          "confidence": 0.762,
+          "x_min": 88.63,
+          "y_min": 33.14,
+          "x_max": 121.27,
+          "y_max": 108.23
+        }
+      ]
+    },
+    {
+      "video_id": "VID-452B11B7E0EF",
+      "frame_id": "VID-452B11B7E0EF-F00023",
+      "original_frame_index": 528,
+      "source_timestamp_ms": 44000.0,
+      "original_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\original\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00023.jpg",
+      "annotated_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\annotated\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00023_annotated.jpg",
+      "observation_id": "OBS-VID-452B11B7E0EF-F00023",
+      "object_category": "person",
+      "detector_confidence": 0.785,
+      "telemetry_status": "missing",
+      "quality": "complete",
+      "event_id": "EVT-0023",
+      "event_status": "observed",
+      "sps": 13.75,
+      "ecs": 80.5,
+      "severity_band": "NORMAL",
+      "bundle_id": "BND-EVT-0023",
+      "detection_count": 2,
+      "alert_count": 0,
+      "detections": [
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00023-001",
+          "class_name": "person",
+          "confidence": 0.785,
+          "x_min": 201.83,
+          "y_min": 7.38,
+          "x_max": 245.41,
+          "y_max": 82.85
+        },
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00023-002",
+          "class_name": "car",
+          "confidence": 0.5415,
+          "x_min": 63.23,
+          "y_min": 357.47,
+          "x_max": 237.07,
+          "y_max": 428.31
+        }
+      ]
+    },
+    {
+      "video_id": "VID-452B11B7E0EF",
+      "frame_id": "VID-452B11B7E0EF-F00024",
+      "original_frame_index": 552,
+      "source_timestamp_ms": 46000.0,
+      "original_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\original\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00024.jpg",
+      "annotated_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\annotated\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00024_annotated.jpg",
+      "observation_id": "OBS-VID-452B11B7E0EF-F00024",
+      "object_category": "vehicle",
+      "detector_confidence": 0.6046,
+      "telemetry_status": "missing",
+      "quality": "complete",
+      "event_id": "EVT-0024",
+      "event_status": "observed",
+      "sps": 13.75,
+      "ecs": 80.5,
+      "severity_band": "NORMAL",
+      "bundle_id": "BND-EVT-0024",
+      "detection_count": 1,
+      "alert_count": 0,
+      "detections": [
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00024-001",
+          "class_name": "car",
+          "confidence": 0.6046,
+          "x_min": 136.64,
+          "y_min": 152.17,
+          "x_max": 284.25,
+          "y_max": 350.57
+        }
+      ]
+    },
+    {
+      "video_id": "VID-452B11B7E0EF",
+      "frame_id": "VID-452B11B7E0EF-F00025",
+      "original_frame_index": 576,
+      "source_timestamp_ms": 48000.0,
+      "original_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\original\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00025.jpg",
+      "annotated_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\frames\\annotated\\RUN-VID-452B11B7E0EF-yolo11n_pt-c25-i640-s20\\VID-452B11B7E0EF-F00025_annotated.jpg",
+      "observation_id": "OBS-VID-452B11B7E0EF-F00025",
+      "object_category": "vehicle",
+      "detector_confidence": 0.8651,
+      "telemetry_status": "missing",
+      "quality": "complete",
+      "event_id": "EVT-0025",
+      "event_status": "observed",
+      "sps": 13.75,
+      "ecs": 80.5,
+      "severity_band": "NORMAL",
+      "bundle_id": "BND-EVT-0025",
+      "detection_count": 3,
+      "alert_count": 0,
+      "detections": [
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00025-001",
+          "class_name": "car",
+          "confidence": 0.8651,
+          "x_min": 0.4,
+          "y_min": 52.3,
+          "x_max": 182.3,
+          "y_max": 167.46
+        },
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00025-002",
+          "class_name": "bicycle",
+          "confidence": 0.6152,
+          "x_min": 619.85,
+          "y_min": 52.82,
+          "x_max": 698.96,
+          "y_max": 102.28
+        },
+        {
+          "detection_id": "DET-VID-452B11B7E0EF-F00025-003",
+          "class_name": "person",
+          "confidence": 0.5166,
+          "x_min": 655.14,
+          "y_min": 19.01,
+          "x_max": 683.85,
+          "y_max": 70.49
+        }
+      ]
+    }
+  ]
+}

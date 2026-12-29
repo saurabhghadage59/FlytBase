@@ -1,0 +1,295 @@
+{
+  "scenario_count": 25,
+  "positive_alerts": 12,
+  "tricky_negatives": 13,
+  "note": "Single-frame baseline is a deterministic proxy (no API key required); it is NOT an external LLM call. Rules+Memory and Rules+Memory+VERIFY use Sentinel's exact production SPS/ECS and Rules A-E.",
+  "single_frame_baseline_proxy": {
+    "tp": 12,
+    "fp": 3,
+    "fn_missed_alerts": 0,
+    "precision": 0.8,
+    "recall": 1.0
+  },
+  "rules_plus_memory_alert_only": {
+    "tp": 11,
+    "fp": 1,
+    "fn_missed_alerts": 1,
+    "precision": 0.9167,
+    "recall": 0.9167
+  },
+  "rules_plus_memory_plus_verify": {
+    "tp": 12,
+    "fp": 1,
+    "fn_missed_alerts": 0,
+    "precision": 0.9231,
+    "recall": 1.0
+  },
+  "per_scenario": [
+    {
+      "id": "S01",
+      "label": "alert",
+      "baseline": true,
+      "sps_0_1": 0.885,
+      "ecs_0_1": 1.0,
+      "outcome": "ALERT",
+      "triggered": [
+        "RULE_A_HIGH_SPS_RESTRICTED_ZONE",
+        "RULE_B_REPEATED_RESTRICTED_HOURS",
+        "RULE_C_ELEVATED_SPS_STRONG_EVIDENCE"
+      ]
+    },
+    {
+      "id": "S02",
+      "label": "alert",
+      "baseline": true,
+      "sps_0_1": 0.8675,
+      "ecs_0_1": 1.0,
+      "outcome": "ALERT",
+      "triggered": [
+        "RULE_A_HIGH_SPS_RESTRICTED_ZONE",
+        "RULE_B_REPEATED_RESTRICTED_HOURS",
+        "RULE_C_ELEVATED_SPS_STRONG_EVIDENCE"
+      ]
+    },
+    {
+      "id": "S03",
+      "label": "alert",
+      "baseline": true,
+      "sps_0_1": 0.8025,
+      "ecs_0_1": 1.0,
+      "outcome": "ALERT",
+      "triggered": [
+        "RULE_B_REPEATED_RESTRICTED_HOURS",
+        "RULE_C_ELEVATED_SPS_STRONG_EVIDENCE"
+      ]
+    },
+    {
+      "id": "S04",
+      "label": "alert",
+      "baseline": true,
+      "sps_0_1": 0.7875,
+      "ecs_0_1": 1.0,
+      "outcome": "ALERT",
+      "triggered": [
+        "RULE_B_REPEATED_RESTRICTED_HOURS",
+        "RULE_C_ELEVATED_SPS_STRONG_EVIDENCE"
+      ]
+    },
+    {
+      "id": "S05",
+      "label": "alert",
+      "baseline": true,
+      "sps_0_1": 0.9275,
+      "ecs_0_1": 1.0,
+      "outcome": "ALERT",
+      "triggered": [
+        "RULE_A_HIGH_SPS_RESTRICTED_ZONE",
+        "RULE_B_REPEATED_RESTRICTED_HOURS",
+        "RULE_C_ELEVATED_SPS_STRONG_EVIDENCE"
+      ]
+    },
+    {
+      "id": "S06",
+      "label": "alert",
+      "baseline": true,
+      "sps_0_1": 0.8125,
+      "ecs_0_1": 1.0,
+      "outcome": "ALERT",
+      "triggered": [
+        "RULE_B_REPEATED_RESTRICTED_HOURS",
+        "RULE_C_ELEVATED_SPS_STRONG_EVIDENCE"
+      ]
+    },
+    {
+      "id": "S07",
+      "label": "alert",
+      "baseline": true,
+      "sps_0_1": 0.705,
+      "ecs_0_1": 1.0,
+      "outcome": "ALERT",
+      "triggered": [
+        "RULE_C_ELEVATED_SPS_STRONG_EVIDENCE"
+      ]
+    },
+    {
+      "id": "S08",
+      "label": "alert",
+      "baseline": true,
+      "sps_0_1": 0.78,
+      "ecs_0_1": 1.0,
+      "outcome": "ALERT",
+      "triggered": [
+        "RULE_A_HIGH_SPS_RESTRICTED_ZONE",
+        "RULE_B_REPEATED_RESTRICTED_HOURS",
+        "RULE_C_ELEVATED_SPS_STRONG_EVIDENCE"
+      ]
+    },
+    {
+      "id": "S09",
+      "label": "alert",
+      "baseline": true,
+      "sps_0_1": 0.7125,
+      "ecs_0_1": 1.0,
+      "outcome": "ALERT",
+      "triggered": [
+        "RULE_B_REPEATED_RESTRICTED_HOURS",
+        "RULE_C_ELEVATED_SPS_STRONG_EVIDENCE"
+      ]
+    },
+    {
+      "id": "S10",
+      "label": "alert",
+      "baseline": true,
+      "sps_0_1": 0.885,
+      "ecs_0_1": 0.64,
+      "outcome": "VERIFY",
+      "triggered": [
+        "RULE_A_HIGH_SPS_RESTRICTED_ZONE",
+        "RULE_B_REPEATED_RESTRICTED_HOURS"
+      ]
+    },
+    {
+      "id": "S11",
+      "label": "alert",
+      "baseline": true,
+      "sps_0_1": 0.75,
+      "ecs_0_1": 1.0,
+      "outcome": "ALERT",
+      "triggered": [
+        "RULE_B_REPEATED_RESTRICTED_HOURS",
+        "RULE_C_ELEVATED_SPS_STRONG_EVIDENCE"
+      ]
+    },
+    {
+      "id": "S12",
+      "label": "alert",
+      "baseline": true,
+      "sps_0_1": 0.7775,
+      "ecs_0_1": 1.0,
+      "outcome": "ALERT",
+      "triggered": [
+        "RULE_B_REPEATED_RESTRICTED_HOURS",
+        "RULE_C_ELEVATED_SPS_STRONG_EVIDENCE"
+      ]
+    },
+    {
+      "id": "N01",
+      "label": "normal",
+      "baseline": false,
+      "sps_0_1": 0.175,
+      "ecs_0_1": 0.925,
+      "outcome": "LOG",
+      "triggered": []
+    },
+    {
+      "id": "N02",
+      "label": "normal",
+      "baseline": false,
+      "sps_0_1": 0.1375,
+      "ecs_0_1": 0.925,
+      "outcome": "LOG",
+      "triggered": []
+    },
+    {
+      "id": "N03",
+      "label": "normal",
+      "baseline": false,
+      "sps_0_1": 0.3625,
+      "ecs_0_1": 1.0,
+      "outcome": "LOG",
+      "triggered": []
+    },
+    {
+      "id": "N04",
+      "label": "normal",
+      "baseline": false,
+      "sps_0_1": 0.3175,
+      "ecs_0_1": 0.9083,
+      "outcome": "LOG",
+      "triggered": []
+    },
+    {
+      "id": "N05",
+      "label": "normal",
+      "baseline": true,
+      "sps_0_1": 0.5075,
+      "ecs_0_1": 1.0,
+      "outcome": "ALERT",
+      "triggered": [
+        "RULE_C_ELEVATED_SPS_STRONG_EVIDENCE"
+      ]
+    },
+    {
+      "id": "N06",
+      "label": "normal",
+      "baseline": true,
+      "sps_0_1": 0.3175,
+      "ecs_0_1": 0.925,
+      "outcome": "LOG",
+      "triggered": []
+    },
+    {
+      "id": "N07",
+      "label": "normal",
+      "baseline": false,
+      "sps_0_1": 0.175,
+      "ecs_0_1": 0.925,
+      "outcome": "LOG",
+      "triggered": []
+    },
+    {
+      "id": "N08",
+      "label": "normal",
+      "baseline": false,
+      "sps_0_1": 0.1375,
+      "ecs_0_1": 0.805,
+      "outcome": "LOG",
+      "triggered": []
+    },
+    {
+      "id": "N09",
+      "label": "normal",
+      "baseline": false,
+      "sps_0_1": 0.2125,
+      "ecs_0_1": 0.5783,
+      "outcome": "LOG",
+      "triggered": []
+    },
+    {
+      "id": "N10",
+      "label": "normal",
+      "baseline": false,
+      "sps_0_1": 0.2125,
+      "ecs_0_1": 0.925,
+      "outcome": "LOG",
+      "triggered": []
+    },
+    {
+      "id": "N11",
+      "label": "normal",
+      "baseline": false,
+      "sps_0_1": 0.175,
+      "ecs_0_1": 0.925,
+      "outcome": "LOG",
+      "triggered": []
+    },
+    {
+      "id": "N12",
+      "label": "normal",
+      "baseline": false,
+      "sps_0_1": 0.2375,
+      "ecs_0_1": 0.925,
+      "outcome": "LOG",
+      "triggered": []
+    },
+    {
+      "id": "N13",
+      "label": "normal",
+      "baseline": true,
+      "sps_0_1": 0.3175,
+      "ecs_0_1": 0.925,
+      "outcome": "LOG",
+      "triggered": []
+    }
+  ]
+}

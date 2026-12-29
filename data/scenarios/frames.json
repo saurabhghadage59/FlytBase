@@ -1,0 +1,2469 @@
+[
+  {
+    "frame_id": "FRM-0001",
+    "timestamp": "2026-12-15T08:00:00Z",
+    "description": "Single person walking through the open main gate walkway.",
+    "object_category": "person",
+    "activity": "entering_site",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0001",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0001",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 0,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0002",
+    "timestamp": "2026-12-15T08:04:00Z",
+    "description": "Light-colored hatchback parked within a marked visitor bay.",
+    "object_category": "vehicle",
+    "activity": "parked_stationary",
+    "zone": "parking",
+    "telemetry_id": "TEL-0002",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0002",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 1,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0003",
+    "timestamp": "2026-12-15T08:08:00Z",
+    "description": "Box truck positioned adjacent to warehouse loading dock two.",
+    "object_category": "vehicle",
+    "activity": "loading_unloading",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0003",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0003",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 2,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0004",
+    "timestamp": "2026-12-15T08:12:00Z",
+    "description": "Delivery van stopping briefly at the main gate barrier.",
+    "object_category": "vehicle",
+    "activity": "gate_checkin",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0004",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0004",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 3,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0005",
+    "timestamp": "2026-12-15T08:16:00Z",
+    "description": "One person walking along the marked pedestrian lane in parking.",
+    "object_category": "person",
+    "activity": "walking_across",
+    "zone": "parking",
+    "telemetry_id": "TEL-0005",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0005",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 4,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0006",
+    "timestamp": "2026-12-15T08:20:00Z",
+    "description": "Warehouse bay exterior clear with rolling door partially open.",
+    "object_category": null,
+    "activity": "scene_clear",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0006",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0006",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 5,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0007",
+    "timestamp": "2026-12-15T08:24:00Z",
+    "description": "Single person walking through the open main gate walkway.",
+    "object_category": "person",
+    "activity": "entering_site",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0007",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0007",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 6,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0008",
+    "timestamp": "2026-12-15T08:28:00Z",
+    "description": "Light-colored hatchback parked within a marked visitor bay.",
+    "object_category": "vehicle",
+    "activity": "parked_stationary",
+    "zone": "parking",
+    "telemetry_id": "TEL-0008",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0008",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 7,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0009",
+    "timestamp": "2026-12-15T08:32:00Z",
+    "description": "Box truck positioned adjacent to warehouse loading dock two.",
+    "object_category": "vehicle",
+    "activity": "loading_unloading",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0009",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0009",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 8,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0010",
+    "timestamp": "2026-12-15T08:36:00Z",
+    "description": "Delivery van stopping briefly at the main gate barrier.",
+    "object_category": "vehicle",
+    "activity": "gate_checkin",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0010",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0010",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 9,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0011",
+    "timestamp": "2026-12-15T08:40:00Z",
+    "description": "One person walking along the marked pedestrian lane in parking.",
+    "object_category": "person",
+    "activity": "walking_across",
+    "zone": "parking",
+    "telemetry_id": "TEL-0011",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0011",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 10,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0012",
+    "timestamp": "2026-12-15T08:44:00Z",
+    "description": "Warehouse bay exterior clear with rolling door partially open.",
+    "object_category": null,
+    "activity": "scene_clear",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0012",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0012",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 11,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0013",
+    "timestamp": "2026-12-15T08:48:00Z",
+    "description": "Single person walking through the open main gate walkway.",
+    "object_category": "person",
+    "activity": "entering_site",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0013",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0013",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 12,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0014",
+    "timestamp": "2026-12-15T08:52:00Z",
+    "description": "Light-colored hatchback parked within a marked visitor bay.",
+    "object_category": "vehicle",
+    "activity": "parked_stationary",
+    "zone": "parking",
+    "telemetry_id": "TEL-0014",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0014",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 13,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0015",
+    "timestamp": "2026-12-15T08:56:00Z",
+    "description": "Box truck positioned adjacent to warehouse loading dock two.",
+    "object_category": "vehicle",
+    "activity": "loading_unloading",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0015",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0015",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 14,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0016",
+    "timestamp": "2026-12-15T09:00:00Z",
+    "description": "Delivery van stopping briefly at the main gate barrier.",
+    "object_category": "vehicle",
+    "activity": "gate_checkin",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0016",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0016",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 15,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0017",
+    "timestamp": "2026-12-15T09:04:00Z",
+    "description": "One person walking along the marked pedestrian lane in parking.",
+    "object_category": "person",
+    "activity": "walking_across",
+    "zone": "parking",
+    "telemetry_id": "TEL-0017",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0017",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 16,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0018",
+    "timestamp": "2026-12-15T09:08:00Z",
+    "description": "Warehouse bay exterior clear with rolling door partially open.",
+    "object_category": null,
+    "activity": "scene_clear",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0018",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0018",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 17,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0019",
+    "timestamp": "2026-12-15T09:12:00Z",
+    "description": "Single person walking through the open main gate walkway.",
+    "object_category": "person",
+    "activity": "entering_site",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0019",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0019",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 18,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0020",
+    "timestamp": "2026-12-15T09:16:00Z",
+    "description": "Light-colored hatchback parked within a marked visitor bay.",
+    "object_category": "vehicle",
+    "activity": "parked_stationary",
+    "zone": "parking",
+    "telemetry_id": "TEL-0020",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0020",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 19,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0021",
+    "timestamp": "2026-12-15T09:20:00Z",
+    "description": "Box truck positioned adjacent to warehouse loading dock two.",
+    "object_category": "vehicle",
+    "activity": "loading_unloading",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0021",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0021",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 20,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0022",
+    "timestamp": "2026-12-15T09:24:00Z",
+    "description": "Delivery van stopping briefly at the main gate barrier.",
+    "object_category": "vehicle",
+    "activity": "gate_checkin",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0022",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0022",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 21,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0023",
+    "timestamp": "2026-12-15T09:28:00Z",
+    "description": "One person walking along the marked pedestrian lane in parking.",
+    "object_category": "person",
+    "activity": "walking_across",
+    "zone": "parking",
+    "telemetry_id": "TEL-0023",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0023",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 22,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0024",
+    "timestamp": "2026-12-15T09:32:00Z",
+    "description": "Warehouse bay exterior clear with rolling door partially open.",
+    "object_category": null,
+    "activity": "scene_clear",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0024",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0024",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 23,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0025",
+    "timestamp": "2026-12-15T10:00:00Z",
+    "description": "Person standing approximately three meters outside the restricted gate.",
+    "object_category": "person",
+    "activity": "standing_near_gate",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0025",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0025",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 24,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0026",
+    "timestamp": "2026-12-15T10:02:00Z",
+    "description": "Person walking parallel to the fence line outside the restricted gate.",
+    "object_category": "person",
+    "activity": "pacing_outside_gate",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0026",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0026",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 25,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0027",
+    "timestamp": "2026-12-15T10:04:00Z",
+    "description": "Person positioned near the exterior service doorway of the control room.",
+    "object_category": "person",
+    "activity": "lingering_near_doorway",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0027",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0027",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 26,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0028",
+    "timestamp": "2026-12-15T10:06:00Z",
+    "description": "Person facing the control-room exterior wall panel from the walkway.",
+    "object_category": "person",
+    "activity": "stationary_observation",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0028",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0028",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 27,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0029",
+    "timestamp": "2026-12-15T10:08:00Z",
+    "description": "Person standing approximately three meters outside the restricted gate.",
+    "object_category": "person",
+    "activity": "standing_near_gate",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0029",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0029",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 28,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0030",
+    "timestamp": "2026-12-15T10:10:00Z",
+    "description": "Person walking parallel to the fence line outside the restricted gate.",
+    "object_category": "person",
+    "activity": "pacing_outside_gate",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0030",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0030",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 29,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0031",
+    "timestamp": "2026-12-15T10:12:00Z",
+    "description": "Person positioned near the exterior service doorway of the control room.",
+    "object_category": "person",
+    "activity": "lingering_near_doorway",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0031",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0031",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 30,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0032",
+    "timestamp": "2026-12-15T10:14:00Z",
+    "description": "Person facing the control-room exterior wall panel from the walkway.",
+    "object_category": "person",
+    "activity": "stationary_observation",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0032",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0032",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 31,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0033",
+    "timestamp": "2026-12-15T10:16:00Z",
+    "description": "Person standing approximately three meters outside the restricted gate.",
+    "object_category": "person",
+    "activity": "standing_near_gate",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0033",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0033",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 32,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0034",
+    "timestamp": "2026-12-15T10:18:00Z",
+    "description": "Person walking parallel to the fence line outside the restricted gate.",
+    "object_category": "person",
+    "activity": "pacing_outside_gate",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0034",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0034",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 33,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0035",
+    "timestamp": "2026-12-15T10:20:00Z",
+    "description": "Person positioned near the exterior service doorway of the control room.",
+    "object_category": "person",
+    "activity": "lingering_near_doorway",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0035",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0035",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 34,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0036",
+    "timestamp": "2026-12-15T10:22:00Z",
+    "description": "Person facing the control-room exterior wall panel from the walkway.",
+    "object_category": "person",
+    "activity": "stationary_observation",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0036",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0036",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 35,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0037",
+    "timestamp": "2026-12-15T10:24:00Z",
+    "description": "Person standing approximately three meters outside the restricted gate.",
+    "object_category": "person",
+    "activity": "standing_near_gate",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0037",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0037",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 36,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0038",
+    "timestamp": "2026-12-15T10:26:00Z",
+    "description": "Person walking parallel to the fence line outside the restricted gate.",
+    "object_category": "person",
+    "activity": "pacing_outside_gate",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0038",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0038",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 37,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0039",
+    "timestamp": "2026-12-15T10:28:00Z",
+    "description": "Person positioned near the exterior service doorway of the control room.",
+    "object_category": "person",
+    "activity": "lingering_near_doorway",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0039",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0039",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 38,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0040",
+    "timestamp": "2026-12-15T10:30:00Z",
+    "description": "Person facing the control-room exterior wall panel from the walkway.",
+    "object_category": "person",
+    "activity": "stationary_observation",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0040",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0040",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 39,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0041",
+    "timestamp": "2026-12-15T11:00:00Z",
+    "description": "Dark sedan slowing near the outer main gate approach lane.",
+    "object_category": "vehicle",
+    "activity": "slow_approach",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0041",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0041",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 40,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0042",
+    "timestamp": "2026-12-15T11:05:00Z",
+    "description": "Dark sedan moving slowly along the north row of the parking lot.",
+    "object_category": "vehicle",
+    "activity": "slow_transit",
+    "zone": "parking",
+    "telemetry_id": "TEL-0042",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0042",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 41,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0043",
+    "timestamp": "2026-12-15T11:10:00Z",
+    "description": "Dark sedan observed along the public road adjacent to the east perimeter fence.",
+    "object_category": "vehicle",
+    "activity": "perimeter_pass",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0043",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0043",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 42,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0044",
+    "timestamp": "2026-12-15T11:15:00Z",
+    "description": "White utility van passing behind the warehouse loading ramp.",
+    "object_category": "vehicle",
+    "activity": "rear_lane_transit",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0044",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0044",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 43,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0045",
+    "timestamp": "2026-12-15T11:20:00Z",
+    "description": "White utility van parked near the far exit edge of the parking area.",
+    "object_category": "vehicle",
+    "activity": "parked_stationary",
+    "zone": "parking",
+    "telemetry_id": "TEL-0045",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0045",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 44,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0046",
+    "timestamp": "2026-12-15T11:25:00Z",
+    "description": "Dark sedan reversing away from the main gate apron.",
+    "object_category": "vehicle",
+    "activity": "turning_away",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0046",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0046",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 45,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0047",
+    "timestamp": "2026-12-15T11:30:00Z",
+    "description": "Dark sedan slowing near the outer main gate approach lane.",
+    "object_category": "vehicle",
+    "activity": "slow_approach",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0047",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0047",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 46,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0048",
+    "timestamp": "2026-12-15T11:35:00Z",
+    "description": "Dark sedan moving slowly along the north row of the parking lot.",
+    "object_category": "vehicle",
+    "activity": "slow_transit",
+    "zone": "parking",
+    "telemetry_id": "TEL-0048",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0048",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 47,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0049",
+    "timestamp": "2026-12-15T11:40:00Z",
+    "description": "Dark sedan observed along the public road adjacent to the east perimeter fence.",
+    "object_category": "vehicle",
+    "activity": "perimeter_pass",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0049",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0049",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 48,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0050",
+    "timestamp": "2026-12-15T11:45:00Z",
+    "description": "White utility van passing behind the warehouse loading ramp.",
+    "object_category": "vehicle",
+    "activity": "rear_lane_transit",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0050",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0050",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 49,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0051",
+    "timestamp": "2026-12-15T11:50:00Z",
+    "description": "White utility van parked near the far exit edge of the parking area.",
+    "object_category": "vehicle",
+    "activity": "parked_stationary",
+    "zone": "parking",
+    "telemetry_id": "TEL-0051",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0051",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 50,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0052",
+    "timestamp": "2026-12-15T11:55:00Z",
+    "description": "Dark sedan reversing away from the main gate apron.",
+    "object_category": "vehicle",
+    "activity": "turning_away",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0052",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0052",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 51,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0053",
+    "timestamp": "2026-12-15T12:00:00Z",
+    "description": "Dark sedan slowing near the outer main gate approach lane.",
+    "object_category": "vehicle",
+    "activity": "slow_approach",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0053",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0053",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 52,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0054",
+    "timestamp": "2026-12-15T12:05:00Z",
+    "description": "Dark sedan moving slowly along the north row of the parking lot.",
+    "object_category": "vehicle",
+    "activity": "slow_transit",
+    "zone": "parking",
+    "telemetry_id": "TEL-0054",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0054",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 53,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0055",
+    "timestamp": "2026-12-15T12:10:00Z",
+    "description": "Dark sedan observed along the public road adjacent to the east perimeter fence.",
+    "object_category": "vehicle",
+    "activity": "perimeter_pass",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0055",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0055",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 54,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0056",
+    "timestamp": "2026-12-15T12:15:00Z",
+    "description": "White utility van passing behind the warehouse loading ramp.",
+    "object_category": "vehicle",
+    "activity": "rear_lane_transit",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0056",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0056",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 55,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0057",
+    "timestamp": "2026-12-15T12:20:00Z",
+    "description": "White utility van parked near the far exit edge of the parking area.",
+    "object_category": "vehicle",
+    "activity": "parked_stationary",
+    "zone": "parking",
+    "telemetry_id": "TEL-0057",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0057",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 56,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0058",
+    "timestamp": "2026-12-15T12:25:00Z",
+    "description": "Dark sedan reversing away from the main gate apron.",
+    "object_category": "vehicle",
+    "activity": "turning_away",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0058",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0058",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 57,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0059",
+    "timestamp": "2026-12-15T22:15:00Z",
+    "description": "Single thermal silhouette moving along the outer perimeter path.",
+    "object_category": "person",
+    "activity": "walking_along_fence",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0059",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0059",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 58,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0060",
+    "timestamp": "2026-12-15T22:19:00Z",
+    "description": "Vehicle with headlights illuminated stopped near the closed warehouse bay.",
+    "object_category": "vehicle",
+    "activity": "stopped_after_hours",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0060",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0060",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 59,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0061",
+    "timestamp": "2026-12-15T22:23:00Z",
+    "description": "Figure detected standing beside the restricted gate bollard.",
+    "object_category": "person",
+    "activity": "standing_after_hours",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0061",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0061",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 60,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0062",
+    "timestamp": "2026-12-15T22:27:00Z",
+    "description": "Person walking across the lit apron outside the control room.",
+    "object_category": "person",
+    "activity": "crossing_apron",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0062",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0062",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 61,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0063",
+    "timestamp": "2026-12-15T22:31:00Z",
+    "description": "Small four-legged animal moving near the southern perimeter hedge.",
+    "object_category": "animal",
+    "activity": "wildlife_movement",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0063",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0063",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 62,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0064",
+    "timestamp": "2026-12-15T22:35:00Z",
+    "description": "Unoccupied parked sedan remaining in the east parking bay overnight.",
+    "object_category": "vehicle",
+    "activity": "parked_after_hours",
+    "zone": "parking",
+    "telemetry_id": "TEL-0064",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0064",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 63,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0065",
+    "timestamp": "2026-12-15T22:39:00Z",
+    "description": "Single thermal silhouette moving along the outer perimeter path.",
+    "object_category": "person",
+    "activity": "walking_along_fence",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0065",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0065",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 64,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0066",
+    "timestamp": "2026-12-15T22:43:00Z",
+    "description": "Vehicle with headlights illuminated stopped near the closed warehouse bay.",
+    "object_category": "vehicle",
+    "activity": "stopped_after_hours",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0066",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0066",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 65,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0067",
+    "timestamp": "2026-12-15T22:47:00Z",
+    "description": "Figure detected standing beside the restricted gate bollard.",
+    "object_category": "person",
+    "activity": "standing_after_hours",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0067",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0067",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 66,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0068",
+    "timestamp": "2026-12-15T22:51:00Z",
+    "description": "Person walking across the lit apron outside the control room.",
+    "object_category": "person",
+    "activity": "crossing_apron",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0068",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0068",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 67,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0069",
+    "timestamp": "2026-12-15T22:55:00Z",
+    "description": "Small four-legged animal moving near the southern perimeter hedge.",
+    "object_category": "animal",
+    "activity": "wildlife_movement",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0069",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0069",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 68,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0070",
+    "timestamp": "2026-12-15T22:59:00Z",
+    "description": "Unoccupied parked sedan remaining in the east parking bay overnight.",
+    "object_category": "vehicle",
+    "activity": "parked_after_hours",
+    "zone": "parking",
+    "telemetry_id": "TEL-0070",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0070",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 69,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0071",
+    "timestamp": "2026-12-15T23:03:00Z",
+    "description": "Single thermal silhouette moving along the outer perimeter path.",
+    "object_category": "person",
+    "activity": "walking_along_fence",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0071",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0071",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 70,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0072",
+    "timestamp": "2026-12-15T23:07:00Z",
+    "description": "Vehicle with headlights illuminated stopped near the closed warehouse bay.",
+    "object_category": "vehicle",
+    "activity": "stopped_after_hours",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0072",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0072",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 71,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0073",
+    "timestamp": "2026-12-15T23:11:00Z",
+    "description": "Figure detected standing beside the restricted gate bollard.",
+    "object_category": "person",
+    "activity": "standing_after_hours",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0073",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0073",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 72,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0074",
+    "timestamp": "2026-12-15T23:15:00Z",
+    "description": "Person walking across the lit apron outside the control room.",
+    "object_category": "person",
+    "activity": "crossing_apron",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0074",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0074",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 73,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0075",
+    "timestamp": "2026-12-15T23:19:00Z",
+    "description": "Small four-legged animal moving near the southern perimeter hedge.",
+    "object_category": "animal",
+    "activity": "wildlife_movement",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0075",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0075",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 74,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0076",
+    "timestamp": "2026-12-15T23:23:00Z",
+    "description": "Unoccupied parked sedan remaining in the east parking bay overnight.",
+    "object_category": "vehicle",
+    "activity": "parked_after_hours",
+    "zone": "parking",
+    "telemetry_id": "TEL-0076",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0076",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 75,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  },
+  {
+    "frame_id": "FRM-0077",
+    "timestamp": "2026-12-15T13:00:00Z",
+    "description": "Dark sedan exiting through the outbound lane of the main gate.",
+    "object_category": "vehicle",
+    "activity": "departing_site",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0077",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0077",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 76,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0078",
+    "timestamp": "2026-12-15T13:03:00Z",
+    "description": "Person walking away from parked vehicles toward the public sidewalk.",
+    "object_category": "person",
+    "activity": "exiting_parking",
+    "zone": "parking",
+    "telemetry_id": "TEL-0078",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0078",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 77,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0079",
+    "timestamp": "2026-12-15T13:06:00Z",
+    "description": "Person moving away from the outer perimeter fence into adjacent road.",
+    "object_category": "person",
+    "activity": "moving_away",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0079",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0079",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 78,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0080",
+    "timestamp": "2026-12-15T13:09:00Z",
+    "description": "Delivery truck departing the warehouse bay toward the main exit.",
+    "object_category": "vehicle",
+    "activity": "departing_dock",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0080",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0080",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 79,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0081",
+    "timestamp": "2026-12-15T13:12:00Z",
+    "description": "Dark sedan exiting through the outbound lane of the main gate.",
+    "object_category": "vehicle",
+    "activity": "departing_site",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0081",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0081",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 80,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0082",
+    "timestamp": "2026-12-15T13:15:00Z",
+    "description": "Person walking away from parked vehicles toward the public sidewalk.",
+    "object_category": "person",
+    "activity": "exiting_parking",
+    "zone": "parking",
+    "telemetry_id": "TEL-0082",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0082",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 81,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0083",
+    "timestamp": "2026-12-15T13:18:00Z",
+    "description": "Person moving away from the outer perimeter fence into adjacent road.",
+    "object_category": "person",
+    "activity": "moving_away",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0083",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0083",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 82,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0084",
+    "timestamp": "2026-12-15T13:21:00Z",
+    "description": "Delivery truck departing the warehouse bay toward the main exit.",
+    "object_category": "vehicle",
+    "activity": "departing_dock",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0084",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0084",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 83,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0085",
+    "timestamp": "2026-12-15T13:24:00Z",
+    "description": "Dark sedan exiting through the outbound lane of the main gate.",
+    "object_category": "vehicle",
+    "activity": "departing_site",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0085",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0085",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 84,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0086",
+    "timestamp": "2026-12-15T13:27:00Z",
+    "description": "Person walking away from parked vehicles toward the public sidewalk.",
+    "object_category": "person",
+    "activity": "exiting_parking",
+    "zone": "parking",
+    "telemetry_id": "TEL-0086",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0086",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 85,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0087",
+    "timestamp": "2026-12-15T13:30:00Z",
+    "description": "Person moving away from the outer perimeter fence into adjacent road.",
+    "object_category": "person",
+    "activity": "moving_away",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0087",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0087",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 86,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0088",
+    "timestamp": "2026-12-15T13:33:00Z",
+    "description": "Delivery truck departing the warehouse bay toward the main exit.",
+    "object_category": "vehicle",
+    "activity": "departing_dock",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0088",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0088",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 87,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0089",
+    "timestamp": "2026-12-15T13:36:00Z",
+    "description": "Dark sedan exiting through the outbound lane of the main gate.",
+    "object_category": "vehicle",
+    "activity": "departing_site",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0089",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0089",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 88,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0090",
+    "timestamp": "2026-12-15T13:39:00Z",
+    "description": "Person walking away from parked vehicles toward the public sidewalk.",
+    "object_category": "person",
+    "activity": "exiting_parking",
+    "zone": "parking",
+    "telemetry_id": "TEL-0090",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0090",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 89,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0091",
+    "timestamp": "2026-12-15T14:00:00Z",
+    "description": "Routine patrol frame captured over main_gate with telemetry link unavailable.",
+    "object_category": "person",
+    "activity": "patrol_observation_no_telemetry",
+    "zone": "main_gate",
+    "telemetry_id": null,
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0091",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 90,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "link_drop_missing_telemetry"
+    }
+  },
+  {
+    "frame_id": "FRM-0092",
+    "timestamp": "2026-12-15T14:02:00Z",
+    "description": "Routine patrol frame captured over parking with telemetry link unavailable.",
+    "object_category": null,
+    "activity": "patrol_observation_no_telemetry",
+    "zone": "parking",
+    "telemetry_id": null,
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0092",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 91,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "link_drop_missing_telemetry"
+    }
+  },
+  {
+    "frame_id": "FRM-0093",
+    "timestamp": "2026-12-15T14:04:00Z",
+    "description": "Routine patrol frame captured over warehouse with telemetry link unavailable.",
+    "object_category": null,
+    "activity": "patrol_observation_no_telemetry",
+    "zone": "warehouse",
+    "telemetry_id": null,
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0093",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 92,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "link_drop_missing_telemetry"
+    }
+  },
+  {
+    "frame_id": "FRM-0094",
+    "timestamp": "2026-12-15T14:06:00Z",
+    "description": "Routine patrol frame captured over restricted_gate with telemetry link unavailable.",
+    "object_category": "person",
+    "activity": "patrol_observation_no_telemetry",
+    "zone": "restricted_gate",
+    "telemetry_id": null,
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0094",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 93,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "link_drop_missing_telemetry"
+    }
+  },
+  {
+    "frame_id": "FRM-0095",
+    "timestamp": "2026-12-15T14:08:00Z",
+    "description": "Routine patrol frame captured over perimeter with telemetry link unavailable.",
+    "object_category": null,
+    "activity": "patrol_observation_no_telemetry",
+    "zone": "perimeter",
+    "telemetry_id": null,
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0095",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 94,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "link_drop_missing_telemetry"
+    }
+  },
+  {
+    "frame_id": "FRM-0096",
+    "timestamp": "2026-12-15T14:10:00Z",
+    "description": "Routine patrol frame captured over control_room_exterior with telemetry link unavailable.",
+    "object_category": null,
+    "activity": "patrol_observation_no_telemetry",
+    "zone": "control_room_exterior",
+    "telemetry_id": null,
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0096",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 95,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "link_drop_missing_telemetry"
+    }
+  },
+  {
+    "frame_id": "FRM-0097",
+    "timestamp": "2026-12-15T14:12:00Z",
+    "description": "Routine patrol frame captured over main_gate with telemetry link unavailable.",
+    "object_category": "person",
+    "activity": "patrol_observation_no_telemetry",
+    "zone": "main_gate",
+    "telemetry_id": null,
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0097",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 96,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "link_drop_missing_telemetry"
+    }
+  },
+  {
+    "frame_id": "FRM-0098",
+    "timestamp": "2026-12-15T14:14:00Z",
+    "description": "Routine patrol frame captured over parking with telemetry link unavailable.",
+    "object_category": null,
+    "activity": "patrol_observation_no_telemetry",
+    "zone": "parking",
+    "telemetry_id": null,
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0098",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 97,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "link_drop_missing_telemetry"
+    }
+  },
+  {
+    "frame_id": "FRM-0099",
+    "timestamp": "2026-12-15T14:16:00Z",
+    "description": "Routine patrol frame captured over warehouse with telemetry link unavailable.",
+    "object_category": null,
+    "activity": "patrol_observation_no_telemetry",
+    "zone": "warehouse",
+    "telemetry_id": null,
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0099",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 98,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "link_drop_missing_telemetry"
+    }
+  },
+  {
+    "frame_id": "FRM-0100",
+    "timestamp": "2026-12-15T14:18:00Z",
+    "description": "Routine patrol frame captured over restricted_gate with telemetry link unavailable.",
+    "object_category": "person",
+    "activity": "patrol_observation_no_telemetry",
+    "zone": "restricted_gate",
+    "telemetry_id": null,
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0100",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 99,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "link_drop_missing_telemetry"
+    }
+  },
+  {
+    "frame_id": "FRM-0101",
+    "timestamp": "2026-12-15T14:20:00Z",
+    "description": "Patrol frame captured over perimeter with partial telemetry snapshot.",
+    "object_category": "vehicle",
+    "activity": "patrol_observation_partial_telemetry",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0091",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0101",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 100,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "partial_telemetry_fields_null"
+    }
+  },
+  {
+    "frame_id": "FRM-0102",
+    "timestamp": "2026-12-15T14:22:00Z",
+    "description": "Patrol frame captured over control_room_exterior with partial telemetry snapshot.",
+    "object_category": "person",
+    "activity": "patrol_observation_partial_telemetry",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0092",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0102",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 101,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "partial_telemetry_fields_null"
+    }
+  },
+  {
+    "frame_id": "FRM-0103",
+    "timestamp": "2026-12-15T14:24:00Z",
+    "description": "Patrol frame captured over main_gate with partial telemetry snapshot.",
+    "object_category": "vehicle",
+    "activity": "patrol_observation_partial_telemetry",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0093",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0103",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 102,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "partial_telemetry_fields_null"
+    }
+  },
+  {
+    "frame_id": "FRM-0104",
+    "timestamp": "2026-12-15T14:26:00Z",
+    "description": "Patrol frame captured over parking with partial telemetry snapshot.",
+    "object_category": "person",
+    "activity": "patrol_observation_partial_telemetry",
+    "zone": "parking",
+    "telemetry_id": "TEL-0094",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0104",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 103,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "telemetry_note": "partial_telemetry_fields_null"
+    }
+  },
+  {
+    "frame_id": "FRM-0105",
+    "timestamp": "2026-12-15T11:00:00Z",
+    "description": "Delayed upload frame depicting scene state at main_gate.",
+    "object_category": "vehicle",
+    "activity": "delayed_frame_upload",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0095",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0105",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 104,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "upload_order_note": "out_of_order_timestamp"
+    }
+  },
+  {
+    "frame_id": "FRM-0106",
+    "timestamp": "2026-12-15T11:08:00Z",
+    "description": "Delayed upload frame depicting scene state at parking.",
+    "object_category": "person",
+    "activity": "delayed_frame_upload",
+    "zone": "parking",
+    "telemetry_id": "TEL-0096",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0106",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 105,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "upload_order_note": "out_of_order_timestamp"
+    }
+  },
+  {
+    "frame_id": "FRM-0107",
+    "timestamp": "2026-12-15T11:15:00Z",
+    "description": "Delayed upload frame depicting scene state at warehouse.",
+    "object_category": "vehicle",
+    "activity": "delayed_frame_upload",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0097",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0107",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 106,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "upload_order_note": "out_of_order_timestamp"
+    }
+  },
+  {
+    "frame_id": "FRM-0108",
+    "timestamp": "2026-12-15T10:00:00Z",
+    "description": "Delayed upload frame depicting scene state at restricted_gate.",
+    "object_category": "person",
+    "activity": "delayed_frame_upload",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0098",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0108",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 107,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "upload_order_note": "out_of_order_timestamp"
+    }
+  },
+  {
+    "frame_id": "FRM-0109",
+    "timestamp": "2026-12-15T11:30:00Z",
+    "description": "Delayed upload frame depicting scene state at perimeter.",
+    "object_category": "vehicle",
+    "activity": "delayed_frame_upload",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0099",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0109",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 108,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "upload_order_note": "out_of_order_timestamp"
+    }
+  },
+  {
+    "frame_id": "FRM-0110",
+    "timestamp": "2026-12-15T11:38:00Z",
+    "description": "Delayed upload frame depicting scene state at control_room_exterior.",
+    "object_category": "person",
+    "activity": "delayed_frame_upload",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0100",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0110",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 109,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "upload_order_note": "out_of_order_timestamp"
+    }
+  },
+  {
+    "frame_id": "FRM-0111",
+    "timestamp": "2026-12-15T08:50:00Z",
+    "description": "Delayed upload frame depicting scene state at main_gate.",
+    "object_category": "vehicle",
+    "activity": "delayed_frame_upload",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0101",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0111",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 110,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "upload_order_note": "out_of_order_timestamp"
+    }
+  },
+  {
+    "frame_id": "FRM-0112",
+    "timestamp": "2026-12-15T09:05:00Z",
+    "description": "Delayed upload frame depicting scene state at parking.",
+    "object_category": "person",
+    "activity": "delayed_frame_upload",
+    "zone": "parking",
+    "telemetry_id": "TEL-0102",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0112",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 111,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "upload_order_note": "out_of_order_timestamp"
+    }
+  },
+  {
+    "frame_id": "FRM-0113",
+    "timestamp": "2026-12-15T10:30:00Z",
+    "description": "Delayed upload frame depicting scene state at warehouse.",
+    "object_category": "vehicle",
+    "activity": "delayed_frame_upload",
+    "zone": "warehouse",
+    "telemetry_id": "TEL-0103",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0113",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 112,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "upload_order_note": "out_of_order_timestamp"
+    }
+  },
+  {
+    "frame_id": "FRM-0114",
+    "timestamp": "2026-12-15T10:42:00Z",
+    "description": "Delayed upload frame depicting scene state at restricted_gate.",
+    "object_category": "person",
+    "activity": "delayed_frame_upload",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0104",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0114",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 113,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "upload_order_note": "out_of_order_timestamp"
+    }
+  },
+  {
+    "frame_id": "FRM-0115",
+    "timestamp": "2026-12-15T12:00:00Z",
+    "description": "Delayed upload frame depicting scene state at perimeter.",
+    "object_category": "vehicle",
+    "activity": "delayed_frame_upload",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0105",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0115",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 114,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "upload_order_note": "out_of_order_timestamp"
+    }
+  },
+  {
+    "frame_id": "FRM-0116",
+    "timestamp": "2026-12-15T12:10:00Z",
+    "description": "Delayed upload frame depicting scene state at control_room_exterior.",
+    "object_category": "person",
+    "activity": "delayed_frame_upload",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0106",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0116",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 115,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "upload_order_note": "out_of_order_timestamp"
+    }
+  },
+  {
+    "frame_id": "FRM-0117",
+    "timestamp": "2026-12-15T23:15:00Z",
+    "description": "Partial silhouette partially occluded by foliage; object type undetermined.",
+    "object_category": null,
+    "activity": "indeterminate_motion",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0107",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0117",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 116,
+    "metadata": {
+      "visibility": "heavy_occlusion",
+      "lighting": "night_ir",
+      "quality_flag": "incomplete"
+    }
+  },
+  {
+    "frame_id": "FRM-0118",
+    "timestamp": "2026-12-15T23:18:00Z",
+    "description": "Bright headlight glare obscures outline; direction notes conflict across frame edges.",
+    "object_category": "vehicle",
+    "activity": "conflicting_direction",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0108",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0118",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 117,
+    "metadata": {
+      "visibility": "glare",
+      "lighting": "night_ir",
+      "quality_flag": "conflicting"
+    }
+  },
+  {
+    "frame_id": "FRM-0119",
+    "timestamp": "2026-12-15T23:21:00Z",
+    "description": "Low-contrast shadow near doorway; insufficient detail to confirm object presence.",
+    "object_category": null,
+    "activity": "unverified_shadow",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0109",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0119",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 118,
+    "metadata": {
+      "visibility": "low_contrast",
+      "lighting": "night_ir",
+      "quality_flag": "incomplete"
+    }
+  },
+  {
+    "frame_id": "FRM-0120",
+    "timestamp": "2026-12-15T23:24:00Z",
+    "description": "Motion blur near lane edge; position appears stationary in crop but shifted relative to curb.",
+    "object_category": "person",
+    "activity": "ambiguous_motion",
+    "zone": "parking",
+    "telemetry_id": "TEL-0110",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0120",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 119,
+    "metadata": {
+      "visibility": "motion_blur",
+      "lighting": "night_ir",
+      "quality_flag": "conflicting"
+    }
+  },
+  {
+    "frame_id": "FRM-0121",
+    "timestamp": "2026-12-15T23:27:00Z",
+    "description": "Partial silhouette partially occluded by foliage; object type undetermined.",
+    "object_category": null,
+    "activity": "indeterminate_motion",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0111",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0121",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 120,
+    "metadata": {
+      "visibility": "heavy_occlusion",
+      "lighting": "night_ir",
+      "quality_flag": "incomplete"
+    }
+  },
+  {
+    "frame_id": "FRM-0122",
+    "timestamp": "2026-12-15T23:30:00Z",
+    "description": "Bright headlight glare obscures outline; direction notes conflict across frame edges.",
+    "object_category": "vehicle",
+    "activity": "conflicting_direction",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0112",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0122",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 121,
+    "metadata": {
+      "visibility": "glare",
+      "lighting": "night_ir",
+      "quality_flag": "conflicting"
+    }
+  },
+  {
+    "frame_id": "FRM-0123",
+    "timestamp": "2026-12-15T23:33:00Z",
+    "description": "Low-contrast shadow near doorway; insufficient detail to confirm object presence.",
+    "object_category": null,
+    "activity": "unverified_shadow",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0113",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0123",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 122,
+    "metadata": {
+      "visibility": "low_contrast",
+      "lighting": "night_ir",
+      "quality_flag": "incomplete"
+    }
+  },
+  {
+    "frame_id": "FRM-0124",
+    "timestamp": "2026-12-15T23:36:00Z",
+    "description": "Motion blur near lane edge; position appears stationary in crop but shifted relative to curb.",
+    "object_category": "person",
+    "activity": "ambiguous_motion",
+    "zone": "parking",
+    "telemetry_id": "TEL-0114",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0124",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 123,
+    "metadata": {
+      "visibility": "motion_blur",
+      "lighting": "night_ir",
+      "quality_flag": "conflicting"
+    }
+  },
+  {
+    "frame_id": "FRM-0125",
+    "timestamp": "2026-12-15T23:39:00Z",
+    "description": "Partial silhouette partially occluded by foliage; object type undetermined.",
+    "object_category": null,
+    "activity": "indeterminate_motion",
+    "zone": "perimeter",
+    "telemetry_id": "TEL-0115",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0125",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 124,
+    "metadata": {
+      "visibility": "heavy_occlusion",
+      "lighting": "night_ir",
+      "quality_flag": "incomplete"
+    }
+  },
+  {
+    "frame_id": "FRM-0126",
+    "timestamp": "2026-12-15T23:42:00Z",
+    "description": "Bright headlight glare obscures outline; direction notes conflict across frame edges.",
+    "object_category": "vehicle",
+    "activity": "conflicting_direction",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0116",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0126",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 125,
+    "metadata": {
+      "visibility": "glare",
+      "lighting": "night_ir",
+      "quality_flag": "conflicting"
+    }
+  },
+  {
+    "frame_id": "FRM-0127",
+    "timestamp": "2026-12-15T23:45:00Z",
+    "description": "Low-contrast shadow near doorway; insufficient detail to confirm object presence.",
+    "object_category": null,
+    "activity": "unverified_shadow",
+    "zone": "control_room_exterior",
+    "telemetry_id": "TEL-0117",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0127",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 126,
+    "metadata": {
+      "visibility": "low_contrast",
+      "lighting": "night_ir",
+      "quality_flag": "incomplete"
+    }
+  },
+  {
+    "frame_id": "FRM-0128",
+    "timestamp": "2026-12-15T23:48:00Z",
+    "description": "Motion blur near lane edge; position appears stationary in crop but shifted relative to curb.",
+    "object_category": "person",
+    "activity": "ambiguous_motion",
+    "zone": "parking",
+    "telemetry_id": "TEL-0118",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0128",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 127,
+    "metadata": {
+      "visibility": "motion_blur",
+      "lighting": "night_ir",
+      "quality_flag": "conflicting"
+    }
+  },
+  {
+    "frame_id": "FRM-0004",
+    "timestamp": "2026-12-15T08:12:00Z",
+    "description": "Delivery van stopping briefly at the main gate barrier.",
+    "object_category": "vehicle",
+    "activity": "gate_checkin",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0004",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0004",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 3,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight"
+    }
+  },
+  {
+    "frame_id": "FRM-0029",
+    "timestamp": "2026-12-15T10:08:00Z",
+    "description": "Person standing approximately three meters outside the restricted gate.",
+    "object_category": "person",
+    "activity": "standing_near_gate",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0029",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0029",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 28,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "identity_claim": "none",
+      "proximity_note": "near_restricted_boundary"
+    }
+  },
+  {
+    "frame_id": "FRM-0046",
+    "timestamp": "2026-12-15T11:25:00Z",
+    "description": "Dark sedan reversing away from the main gate apron.",
+    "object_category": "vehicle",
+    "activity": "turning_away",
+    "zone": "main_gate",
+    "telemetry_id": "TEL-0046",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0046",
+    "camera_id": "CAM-EO-01",
+    "drone_id": "DRN-01",
+    "sequence_index": 45,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "daylight",
+      "visual_similarity_note": "category_only_no_plate_or_id"
+    }
+  },
+  {
+    "frame_id": "FRM-0073",
+    "timestamp": "2026-12-15T23:11:00Z",
+    "description": "Figure detected standing beside the restricted gate bollard.",
+    "object_category": "person",
+    "activity": "standing_after_hours",
+    "zone": "restricted_gate",
+    "telemetry_id": "TEL-0073",
+    "source_type": "synthetic",
+    "source_ref": "synthetic://sortie-2026-12-15/FRM-0073",
+    "camera_id": "CAM-IR-02",
+    "drone_id": "DRN-02",
+    "sequence_index": 72,
+    "metadata": {
+      "visibility": "clear",
+      "lighting": "night_ir"
+    }
+  }
+]

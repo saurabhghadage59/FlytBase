@@ -1,0 +1,67 @@
+# Authoritative Sentinel Zone, Schedule, and Rule Policy Configuration
+# Note: Sensitivity scores and thresholds are configurable prototype assumptions.
+
+schedule:
+  timezone_name: UTC
+  operating_start_hour: 6
+  operating_end_hour: 20
+  restricted_start_hour: 20
+  restricted_end_hour: 6
+
+zones:
+  main_gate:
+    display_name: Main gate
+    sensitivity: 0.50
+    is_restricted: false
+    description: Primary vehicle and personnel entry/exit checkpoint.
+  parking:
+    display_name: Parking
+    sensitivity: 0.35
+    is_restricted: false
+    description: Staff and visitor parking lot adjacent to the main entrance.
+  warehouse:
+    display_name: Warehouse
+    sensitivity: 0.65
+    is_restricted: false
+    description: Storage and loading bay area with scheduled daytime activity.
+  restricted_gate:
+    display_name: Restricted gate
+    sensitivity: 0.90
+    is_restricted: true
+    description: Controlled access gate leading to sensitive site operations.
+  perimeter:
+    display_name: Perimeter
+    sensitivity: 0.75
+    is_restricted: false
+    description: Outer fence line and boundary patrol corridor.
+  control_room_exterior:
+    display_name: Control-room exterior
+    sensitivity: 0.95
+    is_restricted: true
+    description: Exterior perimeter and doorway of the site control room.
+
+# Normalized 0.0-1.0 thresholds for plain-code Rules A-E and outcomes (LOG / VERIFY / ALERT)
+outcomes:
+  alert_sps_min: 0.50          # >= 0.50 SPS (50/100)
+  alert_ecs_min: 0.70          # >= 0.70 ECS (70/100) for confident ALERT
+  high_sps_min: 0.75           # >= 0.75 SPS (75/100)
+  low_ecs_max: 0.50            # < 0.50 ECS triggers VERIFY / human review
+  verify_sps_min: 0.35         # Borderline pressure warrants extra-frame inspection
+
+rules:
+  RULE_A_HIGH_SPS_RESTRICTED_ZONE:
+    severity: HIGH
+    description: High security pressure inside a restricted zone.
+  RULE_B_REPEATED_RESTRICTED_HOURS:
+    severity: MEDIUM
+    description: Repeated non-wildlife activity during restricted hours (night loitering / patrol).
+    min_observations: 2
+  RULE_C_ELEVATED_SPS_STRONG_EVIDENCE:
+    severity: MEDIUM
+    description: Elevated SPS (>= 0.50) backed by strong ECS (>= 0.70).
+  RULE_D_HIGH_SPS_LOW_ECS_REVIEW:
+    severity: MEDIUM
+    description: High SPS (>= 0.75) paired with low ECS (< 0.50); human review required.
+  RULE_E_INCOMPLETE_EVIDENCE_LIMITATION:
+    severity: INFO
+    description: Low ECS (< 0.50) with incomplete/conflicting evidence or missing telemetry.

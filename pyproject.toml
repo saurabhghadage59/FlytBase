@@ -1,0 +1,10 @@
+[project]
+name = "sentinel-drone-analyst"
+version = "0.1.0"
+description = "Stage 1 foundation, data contracts, synthetic dataset, and SQLite persistence for Sentinel."
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v --tb=short"
