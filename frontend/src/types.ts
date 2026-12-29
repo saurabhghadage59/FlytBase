@@ -93,6 +93,8 @@ export interface DetectionItem {
   y_min: number;
   x_max: number;
   y_max: number;
+  image_width?: number;
+  image_height?: number;
   track_id?: number | null;
 }
 

@@ -84,6 +84,8 @@ export default function App() {
 
   // Video & overlay playback
   const [isPlaying, setIsPlaying] = useState(false);
+  const [localVideoUrl, setLocalVideoUrl] = useState<string | null>(null);
+  const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
   const [mainTab, setMainTab] = useState<"monitor" | "alerts">("monitor");
   const [inputMode, setInputMode] = useState<"upload" | "camera">("upload");
   const [bottomTab, setBottomTab] = useState<"insights" | "log">("insights");
@@ -125,6 +127,7 @@ export default function App() {
   const [chatLog, setChatLog] = useState<ChatResponse[]>([]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoOverlayRef = useRef<HTMLCanvasElement | null>(null);
   const heatmapRef = useRef<HTMLCanvasElement | null>(null);
 
   const loadSnapshot = async (ds: DatasetMode, runId: string | null = null) => {
@@ -437,7 +440,52 @@ export default function App() {
       const msg: LiveStreamMessage = JSON.parse(evt.data);
       if (msg.type === "frame") {
         setLiveFrames((prev) => [...prev, msg]);
-        if (msg.frame_id) setSelectedFrameId(msg.frame_id);
+        if (msg.video_id) setActiveVideoId(msg.video_id);
+        if (msg.frame_id) {
+          setSelectedFrameId(msg.frame_id);
+          const newFrame: VideoFrame = {
+            frame_id: msg.frame_id,
+            video_id: msg.video_id,
+            source_timestamp_ms: msg.source_timestamp_ms,
+            timestamp: msg.simulated_telemetry?.timestamp,
+            zone: msg.observation?.zone || msg.simulated_telemetry?.zone,
+            object_category: msg.observation?.object_category,
+            activity: msg.observation?.activity,
+            description: msg.observation?.description,
+            telemetry_status: "simulated",
+            event_id: msg.event?.event_id || null,
+            detection_count: msg.detections?.length || 0,
+            detections: msg.detections || [],
+          };
+          setFrames((prev) =>
+            prev.some((f) => f.frame_id === newFrame.frame_id) ? prev : [...prev, newFrame]
+          );
+          if (msg.observation) {
+            const firstDet = msg.detections?.[0];
+            const newObs: ObservationRow = {
+              observation_id: msg.observation.observation_id,
+              frame_id: msg.frame_id,
+              timestamp: msg.simulated_telemetry?.timestamp || new Date().toISOString(),
+              zone: msg.observation.zone,
+              object_category: msg.observation.object_category,
+              activity: msg.observation.activity,
+              detector_confidence: firstDet ? firstDet.confidence : null,
+              telemetry_status: "simulated",
+              quality: "good",
+              description: msg.observation.description,
+              event_id: msg.event?.event_id || null,
+              sps: msg.event?.sps ?? null,
+              ecs: msg.event?.ecs ?? null,
+              severity_band: msg.event?.severity_band ?? null,
+              track_id: firstDet?.track_id ?? null,
+              class_name: firstDet?.class_name ?? null,
+              detection_id: firstDet?.detection_id ?? null,
+            };
+            setObservations((prev) =>
+              prev.some((o) => o.observation_id === newObs.observation_id) ? prev : [...prev, newObs]
+            );
+          }
+        }
       } else if (msg.type === "vlm_update" && msg.frame_id && msg.vlm) {
         setVlmNotes((prev) => ({ ...prev, [msg.frame_id!]: msg.vlm }));
       } else if (msg.type === "completed" || msg.type === "state" || msg.type === "error") {
@@ -514,7 +562,8 @@ export default function App() {
     }
   }, [frames]);
 
-  const handleStartLiveReplay = async () => {
+  const handleStartLiveReplay = async (overrideFile?: File) => {
+    const fileToUse = overrideFile ?? uploadFile;
     setError(null);
     setLiveFrames([]);
     setVlmNotes({});
@@ -523,14 +572,20 @@ export default function App() {
     setAlerts([]);
     setSelectedAlert(null);
     setSelectedFrameId(null);
+    setActiveVideoId(null);
     setOverview(null);
     try {
       let sourceKind: "sample" | "uploaded" = "sample";
       let sourceName = chosenSample;
-      if (uploadFile) {
-        const up = await api.uploadVideo(uploadFile, JSON.stringify({ simulated: true, zone }));
+      if (fileToUse) {
+        const up = await api.uploadVideo(fileToUse, JSON.stringify({ simulated: true, zone }));
         sourceKind = "uploaded";
         sourceName = up.upload_name;
+      } else {
+        setLocalVideoUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return null;
+        });
       }
       const res = await api.startRun(
         {
@@ -577,6 +632,98 @@ export default function App() {
     const idx = frames.findIndex((f) => f.frame_id === fid);
     if (idx >= 0) jumpToIndex(idx);
   };
+
+  // Draw live bounding-box brackets, zone polygons, and SPS/ECS overlay on the running video
+  const drawVideoOverlay = () => {
+    const video = videoRef.current;
+    const canvas = videoOverlayRef.current;
+    if (!video || !canvas) return;
+    const vw = video.videoWidth || 1280;
+    const vh = video.videoHeight || 720;
+    if (canvas.width !== vw || canvas.height !== vh) {
+      canvas.width = vw;
+      canvas.height = vh;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, vw, vh);
+
+    // Zone polygons
+    for (const z of zonesCfg) {
+      const pts = z.polygon || [];
+      if (pts.length < 3) continue;
+      const isNorm = pts.every(([x, y]) => x <= 1.0 && y <= 1.0);
+      ctx.save();
+      ctx.beginPath();
+      pts.forEach(([px, py], i) => {
+        const x = isNorm ? px * vw : px;
+        const y = isNorm ? py * vh : py;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.closePath();
+      const activeZ = z.zone_id === zone;
+      ctx.strokeStyle = activeZ ? "rgba(245, 158, 11, 0.75)" : "rgba(56, 189, 248, 0.25)";
+      ctx.lineWidth = activeZ ? 2 : 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Match detections to current video timestamp (fallback to activeLive / selectedFrame)
+    const curMs = (video.currentTime || 0) * 1000;
+    let matchedFrame: VideoFrame | null = selectedFrame;
+    if (frames.length > 0) {
+      let bestDiff = Infinity;
+      for (const f of frames) {
+        const diff = Math.abs((f.source_timestamp_ms ?? 0) - curMs);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          matchedFrame = f;
+        }
+      }
+    }
+    const dets = matchedFrame?.detections || activeLive?.detections || [];
+    for (const d of dets) {
+      const imgW = d.image_width || vw;
+      const imgH = d.image_height || vh;
+      const sx = vw / imgW;
+      const sy = vh / imgH;
+      const x1 = d.x_min * sx;
+      const y1 = d.y_min * sy;
+      const x2 = d.x_max * sx;
+      const y2 = d.y_max * sy;
+      const boxW = Math.max(4, x2 - x1);
+      const boxH = Math.max(4, y2 - y1);
+      const isPerson = d.class_name === "person";
+      const color = isPerson ? "#22C55E" : "#38BDF8";
+
+      // Subtle fill + crisp corner brackets
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(x1, y1, boxW, boxH);
+      const cLen = Math.min(18, boxW * 0.28, boxH * 0.28);
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1 + cLen); ctx.lineTo(x1, y1); ctx.lineTo(x1 + cLen, y1);
+      ctx.moveTo(x2 - cLen, y1); ctx.lineTo(x2, y1); ctx.lineTo(x2, y1 + cLen);
+      ctx.moveTo(x1, y2 - cLen); ctx.lineTo(x1, y2); ctx.lineTo(x1 + cLen, y2);
+      ctx.moveTo(x2 - cLen, y2); ctx.lineTo(x2, y2); ctx.lineTo(x2, y2 - cLen);
+      ctx.stroke();
+
+      const label = `${d.class_name.toUpperCase()}${d.track_id != null ? ` #${d.track_id}` : ""} ${(d.confidence * 100).toFixed(0)}%`;
+      ctx.font = "bold 14px monospace";
+      const tw = ctx.measureText(label).width + 12;
+      const ty = Math.max(22, y1);
+      ctx.fillStyle = "rgba(5, 9, 18, 0.88)";
+      ctx.fillRect(x1, ty - 22, tw, 22);
+      ctx.fillStyle = color;
+      ctx.fillText(label, x1 + 6, ty - 6);
+    }
+  };
+
+  useEffect(() => {
+    drawVideoOverlay();
+  }, [selectedFrame, frames, liveFrames, zonesCfg, zone]);
 
   const togglePlay = () => {
     if (!videoRef.current) return;
@@ -687,7 +834,21 @@ export default function App() {
               </select>
               <label className="cursor-pointer px-2 py-1 rounded border border-slate-700/80 bg-[#0E1729] hover:bg-slate-800 flex items-center gap-1">
                 <Upload size={11} /> {uploadFile ? uploadFile.name.slice(0, 14) : "Upload MP4"}
-                <input type="file" accept=".mp4,.avi,.mov,.mkv" className="hidden" onChange={(e) => setUploadFile(e.target.files?.[0] || null)} />
+                <input
+                  type="file"
+                  accept=".mp4,.avi,.mov,.mkv"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] || null;
+                    if (!f) return;
+                    setUploadFile(f);
+                    setLocalVideoUrl((prev) => {
+                      if (prev) URL.revokeObjectURL(prev);
+                      return URL.createObjectURL(f);
+                    });
+                    void handleStartLiveReplay(f);
+                  }}
+                />
               </label>
               <select value={zone} onChange={(e) => setZone(e.target.value)} className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]">
                 {["main_gate", "parking", "warehouse", "restricted_gate", "perimeter", "control_room_exterior"].map((z) => (
@@ -699,7 +860,7 @@ export default function App() {
                 <option value={1.0}>1 FPS</option>
                 <option value={2.0}>0.5 FPS</option>
               </select>
-              <button onClick={handleStartLiveReplay} className="px-3 py-1 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold flex items-center gap-1">
+              <button onClick={() => void handleStartLiveReplay()} className="px-3 py-1 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold flex items-center gap-1">
                 <Play size={11} /> Replay Live
               </button>
             </>
@@ -1028,30 +1189,63 @@ export default function App() {
                     {camTelemetryLabel} · Detections: {camDetections.length}
                   </div>
                 </div>
-              ) : selectedFrame?.video_id ? (
+              ) : (localVideoUrl || selectedFrame?.video_id || activeVideoId) ? (
                 <div className="grid md:grid-cols-2 gap-0.5 bg-slate-900">
                   <div className="relative">
-                    <img
-                      src={
-                        activeLive?.annotated_url ||
-                        `/api/frames/${selectedFrame.frame_id}/image/annotated?dataset=${dataset}`
-                      }
-                      alt="Annotated YOLO11n Feed"
-                      className="w-full h-[320px] object-contain bg-black"
-                    />
+                    {selectedFrame ? (
+                      <img
+                        src={
+                          activeLive?.annotated_url ||
+                          `/api/frames/${selectedFrame.frame_id}/image/annotated?dataset=${dataset}`
+                        }
+                        alt="Annotated YOLO11s-ONNX Feed"
+                        className="w-full h-[320px] object-contain bg-black"
+                      />
+                    ) : (
+                      <div className="w-full h-[320px] flex items-center justify-center bg-black text-slate-400 font-mono text-[11px]">
+                        Extracting & detecting frames with YOLO11s-ONNX...
+                      </div>
+                    )}
                     <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/75 border border-sky-500/40 text-[10px] font-mono text-sky-300">
-                      YOLO11N ANNOTATED · {selectedFrame.frame_id}
+                      YOLO11S-ONNX ANNOTATED {selectedFrame ? `· ${selectedFrame.frame_id}` : ""}
                     </div>
                   </div>
                   <div className="relative">
                     <video
                       ref={videoRef}
-                      src={`/api/videos/${selectedFrame.video_id}/stream?dataset=${dataset}`}
-                      onEnded={() => setIsPlaying(false)}
+                      src={
+                        localVideoUrl ||
+                        `/api/videos/${selectedFrame?.video_id || activeVideoId}/stream?dataset=${dataset}`
+                      }
+                      autoPlay
+                      muted
+                      playsInline
+                      loop
+                      onPlay={() => setIsPlaying(true)}
+                      onPause={() => setIsPlaying(false)}
+                      onTimeUpdate={drawVideoOverlay}
+                      onLoadedMetadata={() => {
+                        drawVideoOverlay();
+                        videoRef.current?.play().catch(() => {});
+                      }}
                       className="w-full h-[320px] object-contain bg-black"
                     />
-                    <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/75 border border-amber-500/40 text-[10px] font-mono text-amber-300">
-                      ZONE: {(selectedFrame.zone || zone).toUpperCase()}
+                    <canvas
+                      ref={videoOverlayRef}
+                      className="absolute inset-0 w-full h-full pointer-events-none object-contain"
+                    />
+                    <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/80 border border-amber-500/40 text-[10px] font-mono text-amber-300">
+                      ZONE: {(selectedFrame?.zone || zone).toUpperCase()}
+                    </div>
+                    <div className="absolute top-2 right-2 px-2 py-0.5 rounded bg-black/80 border border-emerald-500/40 text-[10px] font-mono text-emerald-300">
+                      {(activeLive?.detections || selectedFrame?.detections || []).length > 0
+                        ? (activeLive?.detections || selectedFrame?.detections || [])
+                            .map((d) => `${d.class_name}${d.track_id != null ? ` #${d.track_id}` : ""}`)
+                            .join(", ")
+                        : "SCANNING"}
+                      {activeLive?.event?.sps != null && (
+                        <> · SPS {Math.round(activeLive.event.sps)} · ECS {Math.round(activeLive.event.ecs || 0)}</>
+                      )}
                     </div>
                   </div>
                 </div>
