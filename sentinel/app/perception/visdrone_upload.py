@@ -30,6 +30,11 @@ import yaml
 from dotenv import load_dotenv
 
 from sentinel.app.config import PROJECT_ROOT
+from sentinel.app.perception.context_log import (
+    classify_track_movement,
+    describe_track_crops_vlm,
+    select_important_tracks_for_vlm,
+)
 from sentinel.app.perception.key_moment_vlm import (
     KeyMomentObservation,
     analyze_key_moment_4frames,
@@ -456,6 +461,13 @@ class _TrackAccumulator:
     frame_ids: list[str] = field(default_factory=list)
     seen_secs: list[float] = field(default_factory=list)
     positions: list[tuple[float, float, float]] = field(default_factory=list)
+    confs: list[float] = field(default_factory=list)
+    box_heights: list[float] = field(default_factory=list)
+    crops: list[np.ndarray] = field(default_factory=list)
+    nearby_map: dict[str, str] = field(default_factory=dict)
+    best_frame_id: str = ""
+    best_conf: float = -1.0
+    best_frame_bgr: np.ndarray | None = None
     max_conf: float = 0.0
 
 
@@ -501,6 +513,7 @@ def analyze_uploaded_drone_video(
     *,
     location: str | None = None,
     start_time_hhmm: str | None = None,
+    altitude: str | None = None,
     user_polygon: Any = None,  # kept optional for backward-compat signature; zone points = 0
     output_dir: Path | None = None,
     config: UploadScoringConfig | None = None,
@@ -514,6 +527,7 @@ def analyze_uploaded_drone_video(
     cfg = config or load_upload_scoring_config()
     clean_location = location.strip() if location and location.strip() else "unknown"
     clean_start_time = _validate_hhmm(start_time_hhmm)
+    clean_altitude = altitude.strip() if altitude and altitude.strip() else "unknown"
 
     model_file = Path(cfg.model_path)
     if not model_file.is_absolute():
@@ -621,7 +635,20 @@ def analyze_uploaded_drone_video(
                             acc.frame_ids.append(frame_id)
                         acc.seen_secs.append(rel_sec)
                         acc.positions.append((rel_sec, (x1 + x2) / 2.0, (y1 + y2) / 2.0))
+                        acc.confs.append(conf_val)
+                        acc.box_heights.append(max(0.0, y2 - y1))
                         acc.max_conf = max(acc.max_conf, conf_val)
+
+                        # Save up to 4 evenly-spaced crops per track (avoiding duplicate consecutive crops)
+                        if len(acc.crops) < 4:
+                            pad = 10
+                            cx1 = max(0, int(x1) - pad)
+                            cy1 = max(0, int(y1) - pad)
+                            cx2 = min(width, int(x2) + pad)
+                            cy2 = min(height, int(y2) + pad)
+                            crop_bgr = frame[cy1:cy2, cx1:cx2]
+                            if crop_bgr.size > 0:
+                                acc.crops.append(crop_bgr.copy())
 
                         frame_items.append(
                             {
@@ -644,6 +671,25 @@ def analyze_uploaded_drone_video(
                             color,
                             2,
                         )
+
+                    # Compute nearby people/vehicles in this frame + update best_frame snapshot
+                    for i, it_a in enumerate(frame_items):
+                        tid_a = it_a["track_id"]
+                        ax1, ay1, ax2, ay2 = it_a["bbox"]
+                        acx, acy = (ax1 + ax2) / 2.0, (ay1 + ay2) / 2.0
+                        acc_a = tracks[tid_a]
+                        cur_conf = acc_a.confs[-1] if acc_a.confs else 0.0
+                        if cur_conf > acc_a.best_conf:
+                            acc_a.best_conf = cur_conf
+                            acc_a.best_frame_id = frame_id
+                            acc_a.best_frame_bgr = annotated.copy()
+                        for j, it_b in enumerate(frame_items):
+                            if i == j:
+                                continue
+                            bx1, by1, bx2, by2 = it_b["bbox"]
+                            bcx, bcy = (bx1 + bx2) / 2.0, (by1 + by2) / 2.0
+                            if float(np.hypot(acx - bcx, acy - bcy)) <= 180.0:
+                                acc_a.nearby_map[it_b["track_id"]] = f"{it_b['object_class']} #{it_b['track_id']}"
 
                     if len(frame_items) > len(best_vlm_items):
                         best_vlm_items = frame_items
@@ -859,6 +905,72 @@ def analyze_uploaded_drone_video(
         f"(threshold {cfg.alert_threshold}/100)."
     )
 
+    # Build Step 1 Context Log (one record per track ID)
+    snap_dir = out_root / "snapshots"
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    prelim_activity: list[dict[str, Any]] = []
+    for tid_key, acc in sorted(
+        tracks.items(), key=lambda kv: (kv[1].first_sec, kv[0])
+    ):
+        obj_type = acc.class_votes.most_common(1)[0][0]
+        duration_s = round(max(0.0, acc.last_sec - acc.first_sec), 2)
+        visits = 1 + sum(
+            1
+            for i in range(1, len(acc.seen_secs))
+            if (acc.seen_secs[i] - acc.seen_secs[i - 1]) >= cfg.repeat_gap_seconds
+        )
+        speed_px_s, movement_lbl, is_wandering = classify_track_movement(acc.positions)
+        mean_conf = round(sum(acc.confs) / len(acc.confs), 3) if acc.confs else 0.0
+        max_h = max(acc.box_heights) if acc.box_heights else 0.0
+
+        snap_path = snap_dir / f"track_{tid_key}.jpg"
+        if acc.best_frame_bgr is not None:
+            cv2.imwrite(str(snap_path), acc.best_frame_bgr)
+
+        prelim_activity.append(
+            {
+                "track_id": tid_key,
+                "type": obj_type,
+                "colour": "unclear",
+                "activity": movement_lbl,
+                "movement": movement_lbl,
+                "is_wandering": is_wandering,
+                "speed_px_s": speed_px_s,
+                "description": "unclear",
+                "first_seen": _fmt_rel_seconds(acc.first_sec),
+                "last_seen": _fmt_rel_seconds(acc.last_sec),
+                "duration": duration_s,
+                "visits": visits,
+                "nearby": sorted(acc.nearby_map.values()),
+                "location": clean_location,
+                "altitude": clean_altitude,
+                "mean_confidence": mean_conf,
+                "max_box_height": round(max_h, 1),
+                "frame_count": len(acc.frame_ids),
+                "best_frame": acc.best_frame_id,
+                "best_frame_path": str(snap_path) if snap_path.is_file() else None,
+                "best_frame_url": f"/api/upload-runs/{run_id}/track-snapshot/{tid_key}"
+                if snap_path.is_file()
+                else None,
+                "vlm_status": "skipped",
+            }
+        )
+
+    if run_vlm and prelim_activity:
+        selected_ids = set(select_important_tracks_for_vlm(prelim_activity, max_tracks=20))
+        for rec in prelim_activity:
+            if rec["track_id"] not in selected_ids:
+                continue
+            acc = tracks[rec["track_id"]]
+            vlm_out = describe_track_crops_vlm(rec["track_id"], rec["type"], acc.crops)
+            rec["colour"] = vlm_out["colour"]
+            rec["description"] = vlm_out["description"]
+            rec["vlm_status"] = vlm_out["vlm_status"]
+            if vlm_out["activity"] != "unclear":
+                rec["activity"] = f"{rec['movement']} ({vlm_out['activity']})"
+            if "429" in vlm_out.get("description", "") or vlm_out["vlm_status"] == "rate_limited":
+                break
+
     return {
         "run_id": run_id,
         "video_name": src.name,
@@ -866,6 +978,7 @@ def analyze_uploaded_drone_video(
         "model_classes": model_classes,
         "location": clean_location,
         "start_time": clean_start_time or "unknown",
+        "altitude": clean_altitude,
         "counts": {
             "frames_processed": processed_frames,
             "total_detections": total_detections,
@@ -874,6 +987,7 @@ def analyze_uploaded_drone_video(
             "detections_by_class": dict(class_detection_counts),
             "alerts": len(alerts),
         },
+        "activity_log": prelim_activity,
         "tracks": track_logs,
         "alerts": alerts,
         "key_moment_vlm": key_moment_vlm,

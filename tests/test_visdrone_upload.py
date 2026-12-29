@@ -97,7 +97,7 @@ def test_two_different_videos_produce_different_real_results(tmp_path: Path) -> 
 
     with vid1.open("rb") as fh1:
         r1 = client.post(
-            "/api/upload-analyze",
+            "/api/upload-analyze?run_vlm=false",
             files={"file": ("drone_clip_a.mp4", fh1, "video/mp4")},
             data={"location": "", "start_time": "23:30", "zone_polygon": "[[0,0],[1,0],[1,1],[0,1]]"},
         )
@@ -106,7 +106,7 @@ def test_two_different_videos_produce_different_real_results(tmp_path: Path) -> 
 
     with vid2.open("rb") as fh2:
         r2 = client.post(
-            "/api/upload-analyze",
+            "/api/upload-analyze?run_vlm=false",
             files={"file": ("drone_clip_b.mp4", fh2, "video/mp4")},
             data={"location": "", "start_time": "", "zone_polygon": ""},
         )
@@ -120,5 +120,15 @@ def test_two_different_videos_produce_different_real_results(tmp_path: Path) -> 
     assert res2["counts"]["unique_tracks"] >= 1
     assert res1["counts"]["total_detections"] != res2["counts"]["total_detections"]
     assert res1["counts"]["unique_tracks"] != res2["counts"]["unique_tracks"]
+    assert len(res1["activity_log"]) == res1["counts"]["unique_tracks"]
+    rec0 = res1["activity_log"][0]
+    for field in (
+        "track_id", "type", "colour", "activity", "description",
+        "first_seen", "last_seen", "duration", "visits", "nearby",
+        "location", "altitude", "mean_confidence", "best_frame",
+    ):
+        assert field in rec0
+    assert rec0["location"] == "unknown"
+    assert rec0["altitude"] == "unknown"
     assert all(t["score_parts"]["restricted_zone"] == 0 for t in res2["tracks"])
     assert all(t["score_parts"]["night"] == 0 for t in res2["tracks"])

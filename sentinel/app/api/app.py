@@ -686,7 +686,9 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
         file: UploadFile = File(...),
         location: str = Form(""),
         start_time: str = Form(""),
+        altitude: str = Form(""),
         zone_polygon: str = Form(""),
+        run_vlm: bool = Query(True),
     ) -> dict[str, Any]:
         """Process an uploaded drone video using VisDrone YOLO11m + ByteTrack only."""
         raw_name = file.filename or "upload.mp4"
@@ -746,7 +748,9 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                 run_id,
                 location=location,
                 start_time_hhmm=start_time,
+                altitude=altitude,
                 user_polygon=parsed_poly,
+                run_vlm=run_vlm,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -788,6 +792,21 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
         if not fpath or not Path(fpath).is_file():
             raise HTTPException(status_code=404, detail="First frame preview not found.")
         return FileResponse(Path(fpath), media_type="image/jpeg")
+
+    @app.get("/api/upload-runs/{run_id}/track-snapshot/{track_id}")
+    def get_upload_track_snapshot(run_id: str, track_id: str) -> FileResponse:
+        safe_id = sanitize_filename(run_id)
+        safe_tid = sanitize_filename(track_id)
+        p = upload_runs_dir / f"{safe_id}.json"
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail="Upload run not found.")
+        info = json.loads(p.read_text(encoding="utf-8"))
+        for rec in info.get("activity_log", []):
+            if str(rec.get("track_id")) == safe_tid and rec.get("best_frame_path"):
+                sp = Path(rec["best_frame_path"])
+                if sp.is_file():
+                    return FileResponse(sp, media_type="image/jpeg")
+        raise HTTPException(status_code=404, detail="Track snapshot not found.")
 
     @app.post("/api/runs/start")
     def start_run(req: StartRunRequest, dataset: str = Query("real")) -> dict[str, Any]:

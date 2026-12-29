@@ -94,6 +94,7 @@ export default function App() {
   const [realUploadFile, setRealUploadFile] = useState<File | null>(null);
   const [realLocation, setRealLocation] = useState<string>("");
   const [realStartTime, setRealStartTime] = useState<string>("");
+  const [realAltitude, setRealAltitude] = useState<string>("");
   const [realZonePoly, setRealZonePoly] = useState<Array<[number, number]>>([]);
   const [realPreviewUrl, setRealPreviewUrl] = useState<string | null>(null);
   const [realLoading, setRealLoading] = useState<boolean>(false);
@@ -766,6 +767,7 @@ export default function App() {
       fd.append("file", fileToRun);
       fd.append("location", realLocation.trim());
       fd.append("start_time", realStartTime.trim());
+      fd.append("altitude", realAltitude.trim());
       fd.append("zone_polygon", polyOverride.length >= 3 ? JSON.stringify(polyOverride) : "");
       const res = await fetch("/api/upload-analyze", { method: "POST", body: fd });
       const data = await res.json();
@@ -1014,6 +1016,13 @@ export default function App() {
                 value={realStartTime}
                 onChange={(e) => setRealStartTime(e.target.value)}
                 placeholder="Time HH:MM (blank = unknown)"
+                className="bg-[#060B16] border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100 w-44"
+              />
+              <input
+                type="text"
+                value={realAltitude}
+                onChange={(e) => setRealAltitude(e.target.value)}
+                placeholder="Altitude m (blank = unknown)"
                 className="bg-[#060B16] border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100 w-44"
               />
               {realUploadFile && (
@@ -1308,6 +1317,66 @@ export default function App() {
               )}
             </div>
           </div>
+
+          {/* ACTIVITY LOG (STEP 1 CONTEXT LOG — 1 RECORD PER TRACK ID) */}
+          {realResult && (
+            <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-3 space-y-2">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                <span className="font-semibold text-slate-200 flex items-center gap-1.5">
+                  <Activity size={13} className="text-emerald-400" />
+                  Activity Log ({(realResult.activity_log || []).length} Unique Track Records)
+                </span>
+                <span className="text-[10px] font-mono text-slate-400">
+                  1 record per track ID · People first · Max 20 VLM tracks
+                </span>
+              </div>
+              <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
+                <table className="w-full text-left border-collapse text-[11px]">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-slate-400">
+                      <th className="py-1.5 pr-2">Track</th>
+                      <th className="py-1.5 pr-2">Type</th>
+                      <th className="py-1.5 pr-2">Colour</th>
+                      <th className="py-1.5 pr-2">Activity</th>
+                      <th className="py-1.5 pr-2">Description</th>
+                      <th className="py-1.5 pr-2">First → Last (Video)</th>
+                      <th className="py-1.5 pr-2">Duration</th>
+                      <th className="py-1.5 pr-2">Visits</th>
+                      <th className="py-1.5 pr-2">Nearby</th>
+                      <th className="py-1.5 pr-2">Loc / Alt</th>
+                      <th className="py-1.5 pr-2">Mean Conf</th>
+                      <th className="py-1.5">Best Frame</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(realResult.activity_log || []).map((rec: any) => (
+                      <tr key={rec.track_id} className="border-b border-slate-800/60 hover:bg-slate-900/40 align-top">
+                        <td className="py-1.5 pr-2 font-mono text-sky-300">#{rec.track_id}</td>
+                        <td className="py-1.5 pr-2 font-semibold text-slate-100">{rec.type}</td>
+                        <td className="py-1.5 pr-2 text-slate-200">{rec.colour}</td>
+                        <td className="py-1.5 pr-2 text-emerald-300">{rec.activity}</td>
+                        <td className="py-1.5 pr-2 text-slate-300 max-w-[240px]">{rec.description}</td>
+                        <td className="py-1.5 pr-2 font-mono text-slate-300 whitespace-nowrap">{rec.first_seen} → {rec.last_seen}</td>
+                        <td className="py-1.5 pr-2 font-mono">{rec.duration}s</td>
+                        <td className="py-1.5 pr-2 font-mono">{rec.visits}</td>
+                        <td className="py-1.5 pr-2 text-slate-300 max-w-[160px]">{(rec.nearby || []).join(", ") || "none"}</td>
+                        <td className="py-1.5 pr-2 text-slate-300 whitespace-nowrap">{rec.location} / {rec.altitude}</td>
+                        <td className="py-1.5 pr-2 font-mono">{rec.mean_confidence}</td>
+                        <td className="py-1.5 font-mono text-sky-300">
+                          {rec.best_frame}
+                          {rec.best_frame_url && (
+                            <a href={rec.best_frame_url} target="_blank" rel="noreferrer" className="block mt-1">
+                              <img src={rec.best_frame_url} alt={rec.best_frame} className="w-16 h-10 object-cover rounded border border-slate-700" />
+                            </a>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* OBJECT LOG & TRACK SCORES */}
           {realResult && (
