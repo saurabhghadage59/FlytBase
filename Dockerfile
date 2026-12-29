@@ -1,4 +1,4 @@
-# Multi-stage Dockerfile: FastAPI serves the built React (Vite) SOC app
+# Multi-stage Dockerfile: FastAPI serves the built React (Vite) SOC app (CPU PyTorch)
 FROM node:20-alpine AS frontend-build
 WORKDIR /frontend
 COPY frontend/package.json frontend/vite.config.ts frontend/tsconfig.json frontend/tailwind.config.js frontend/postcss.config.js frontend/index.html ./
@@ -17,6 +17,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --system sentinel && useradd --system --gid sentinel --home /app sentinel
+
+# Install lightweight CPU-only PyTorch wheels first so Linux builds stay small & fast
+RUN pip install --no-cache-dir \
+    --index-url https://download.pytorch.org/whl/cpu \
+    torch torchvision
 
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
