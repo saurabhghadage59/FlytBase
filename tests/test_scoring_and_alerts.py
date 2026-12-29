@@ -250,3 +250,142 @@ def test_full_dataset_scoring_idempotency_and_deduplication(
     assert temp_db.count_rows("alerts") == first.alerts_created
     assert temp_db.count_rows("event_scores") == 118
     assert temp_db.count_rows("evidence_bundles") == 118
+
+
+def test_rule_b_brief_pass_through_does_not_fire() -> None:
+    """Brief pass-through (2 frames 1s apart, single visit) must not trigger RULE_B."""
+    t0 = datetime(2026, 12, 15, 22, 30, tzinfo=timezone.utc)
+    event = _make_event("EVT-PASS", ZoneId.MAIN_GATE, t0, duration_s=1)
+    obs = [
+        _make_obs("O1", "F1", t0, ZoneId.MAIN_GATE, activity="visual_detection"),
+        _make_obs("O2", "F2", t0 + timedelta(seconds=1), ZoneId.MAIN_GATE, activity="visual_detection"),
+    ]
+    sps_res = SPSCalculator().calculate(event, obs)
+    ecs_res = ECSCalculator().calculate(event, obs)
+    evals = {e.rule_id: e for e in AlertRuleEngine().evaluate(event, obs, sps_res, ecs_res)}
+    assert evals["RULE_B_REPEATED_RESTRICTED_HOURS"].triggered is False
+
+
+def test_rule_b_one_long_stay_does_not_fire() -> None:
+    """One continuous stay (many frames 1s apart, zero absence gap) is 1 visit, not a repeat."""
+    t0 = datetime(2026, 12, 15, 22, 30, tzinfo=timezone.utc)
+    event = _make_event("EVT-STAY", ZoneId.MAIN_GATE, t0, duration_s=12)
+    obs = [
+        _make_obs(
+            f"O{i}",
+            f"F{i}",
+            t0 + timedelta(seconds=i),
+            ZoneId.MAIN_GATE,
+            activity="visual_detection",
+        )
+        for i in range(13)
+    ]
+    sps_res = SPSCalculator().calculate(event, obs)
+    ecs_res = ECSCalculator().calculate(event, obs)
+    evals = {e.rule_id: e for e in AlertRuleEngine().evaluate(event, obs, sps_res, ecs_res)}
+    assert evals["RULE_B_REPEATED_RESTRICTED_HOURS"].triggered is False
+
+
+def test_rule_b_true_return_after_gap_fires() -> None:
+    """Object leaves zone and returns after >= repeat_absence_gap_seconds -> RULE_B fires."""
+    t0 = datetime(2026, 12, 15, 22, 30, tzinfo=timezone.utc)
+    event = _make_event("EVT-RET", ZoneId.MAIN_GATE, t0, duration_s=15)
+    obs = [
+        _make_obs("O1", "F1", t0, ZoneId.MAIN_GATE, activity="visual_detection"),
+        _make_obs("O2", "F2", t0 + timedelta(seconds=1), ZoneId.MAIN_GATE, activity="departing_site"),
+        _make_obs("O3", "F3", t0 + timedelta(seconds=12), ZoneId.MAIN_GATE, activity="visual_detection"),
+        _make_obs("O4", "F4", t0 + timedelta(seconds=13), ZoneId.MAIN_GATE, activity="visual_detection"),
+    ]
+    sps_res = SPSCalculator().calculate(event, obs)
+    ecs_res = ECSCalculator().calculate(event, obs)
+    evals = {e.rule_id: e for e in AlertRuleEngine().evaluate(event, obs, sps_res, ecs_res)}
+    assert evals["RULE_B_REPEATED_RESTRICTED_HOURS"].triggered is True
+
+
+def test_rule_b_track_id_switch_or_loss_is_not_a_repeat() -> None:
+    """Lost or switched track ID alone (uncertain continuity) must not trigger RULE_B."""
+    t0 = datetime(2026, 12, 15, 22, 30, tzinfo=timezone.utc)
+    event = _make_event("EVT-SW", ZoneId.MAIN_GATE, t0, duration_s=10)
+    event.metadata["uncertain_track_continuity"] = True
+    event.metadata["visit_status"] = "uncertain"
+    obs = [
+        _make_obs("O1", "F1", t0, ZoneId.MAIN_GATE, activity="visual_detection"),
+        _make_obs("O2", "F2", t0 + timedelta(seconds=10), ZoneId.MAIN_GATE, activity="visual_detection"),
+    ]
+    sps_res = SPSCalculator().calculate(event, obs)
+    ecs_res = ECSCalculator().calculate(event, obs)
+    evals = {e.rule_id: e for e in AlertRuleEngine().evaluate(event, obs, sps_res, ecs_res)}
+    assert evals["RULE_B_REPEATED_RESTRICTED_HOURS"].triggered is False
+
+
+def test_one_alert_per_event_lists_all_fired_rules(temp_db: DatabaseManager) -> None:
+    """ScoringAndAlertService produces at most one alert per event, listing all fired rules."""
+    t0 = datetime(2026, 12, 15, 22, 30, tzinfo=timezone.utc)
+    event = _make_event("EVT-MULTI-RULE", ZoneId.CONTROL_ROOM_EXTERIOR, t0, duration_s=300)
+    obs = [
+        _make_obs(
+            f"O{i}",
+            f"F{i}",
+            t0 + timedelta(seconds=i * 60),
+            ZoneId.CONTROL_ROOM_EXTERIOR,
+            activity="standing_near_gate",
+            quality=ObservationQuality.CONFLICTING,
+            tel_status=TelemetryStatus.MISSING,
+            tel_id=None,
+        )
+        for i in range(6)
+    ]
+    temp_db.initialize()
+    import json
+    from sentinel.app.schemas import Frame, Observation
+    from sentinel.app.storage import EventObservationRepository, EventRepository, FrameRepository, ObservationRepository
+
+    with temp_db.transaction() as conn:
+        EventRepository.insert_if_absent(conn, event)
+        for o in obs:
+            FrameRepository.insert_if_absent(
+                conn,
+                Frame(
+                    frame_id=o.frame_id,
+                    timestamp=o.timestamp,
+                    description=o.frame_description,
+                    object_category=o.object_category,
+                    activity=o.activity,
+                    zone=o.zone,
+                ),
+            )
+            ObservationRepository.insert_if_absent(
+                conn,
+                Observation(
+                    observation_id=o.observation_id,
+                    frame_id=o.frame_id,
+                    timestamp=o.timestamp,
+                    zone=o.zone,
+                    object_category=o.object_category,
+                    activity=o.activity,
+                    telemetry_status=o.telemetry_status,
+                    quality=o.quality,
+                ),
+            )
+
+            EventObservationRepository.link_if_absent(
+                conn,
+                observation_id=o.observation_id,
+                event_id=event.event_id,
+                frame_id=o.frame_id,
+                link_type="correlated",
+                rationale="test",
+                match_strength=1.0,
+                linked_at=t0,
+            )
+
+    res = ScoringAndAlertService(temp_db).run()
+    assert res.alerts_created == 1
+    assert temp_db.count_rows("alerts") == 1
+    with temp_db.transaction() as conn:
+        row = conn.execute("SELECT * FROM alerts WHERE event_id = ?;", (event.event_id,)).fetchone()
+        meta = json.loads(row["metadata_json"])
+        fired = meta["triggered_rules"]
+        assert "RULE_A_HIGH_SPS_RESTRICTED_ZONE" in fired
+        assert "RULE_D_HIGH_SPS_LOW_ECS_REVIEW" in fired
+        assert "RULE_E_INCOMPLETE_EVIDENCE_LIMITATION" in fired

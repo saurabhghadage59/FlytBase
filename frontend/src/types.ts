@@ -30,6 +30,9 @@ export interface AlertSummary {
   title: string;
   rationale: string;
   recommended_action: string;
+  triggered_rules?: string[];
+  dwell_time_seconds?: number;
+  evidence_frame_ids?: string[];
 }
 
 export interface ScoreTerm {
@@ -69,6 +72,7 @@ export interface AlertDetail extends AlertSummary {
     telemetry_id: string | null;
   }>;
   two_dimensional_interpretation?: string;
+  rule_reasons?: Record<string, string>;
   verify_result: {
     before_sps: number;
     before_ecs: number;

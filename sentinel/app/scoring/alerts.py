@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sentinel.app.config import OperatingScheduleConfig, get_zone_config
-from sentinel.app.intelligence.policy import ObservationContext
+from sentinel.app.intelligence.policy import DEFAULT_DEPARTURE_ACTIVITIES, ObservationContext
 from sentinel.app.schemas.common import AlertSeverity, ObjectCategory, ObservationQuality
 from sentinel.app.scoring.ecs import ECSResult
 from sentinel.app.scoring.policy import AlertRulePolicy, SeverityBand
@@ -98,20 +98,46 @@ class AlertRuleEngine:
         )
 
         # Rule B: Repeated activity during restricted hours
+        # A repeat requires the object to have left the zone (departure or
+        # absence gap >= repeat_absence_gap_seconds) and returned. A lost or
+        # changed track ID alone (uncertain continuity) is NOT a repeat.
+        ev_meta = getattr(event, "metadata", {}) or {}
+        is_uncertain_track = bool(
+            ev_meta.get("uncertain_track_continuity")
+            or ev_meta.get("visit_status") == "uncertain"
+        )
+        sorted_obs = sorted(observations, key=lambda o: o.timestamp)
+        visit_count = 0
+        if sorted_obs and not is_uncertain_track:
+            visit_count = 1
+            for prev_obs, curr_obs in zip(sorted_obs, sorted_obs[1:]):
+                gap_s = (curr_obs.timestamp - prev_obs.timestamp).total_seconds()
+                if (
+                    prev_obs.activity in DEFAULT_DEPARTURE_ACTIVITIES
+                    or gap_s >= self.policy.repeat_absence_gap_seconds
+                ):
+                    visit_count += 1
+
         b_hit = (
             any_restricted_hours
             and non_wildlife
-            and len(observations) >= self.policy.repeated_restricted_hours_min_obs
+            and not is_uncertain_track
+            and visit_count >= self.policy.repeat_min_visits
         )
         results.append(
             RuleEvaluation(
                 rule_id="RULE_B_REPEATED_RESTRICTED_HOURS",
                 triggered=b_hit,
                 reason=(
-                    f"{len(observations)} observation(s) of '{cat_label}' during "
+                    f"{visit_count} confirmed visit(s) of '{cat_label}' after >= "
+                    f"{self.policy.repeat_absence_gap_seconds:.0f}s absence/departure during "
                     f"restricted hours in zone '{event.zone.value}'."
                     if b_hit
-                    else "Condition not met (requires repeated non-wildlife activity in restricted hours)."
+                    else (
+                        "Track continuity uncertain (lost/changed ID is not a repeat)."
+                        if is_uncertain_track
+                        else "Condition not met (requires >=2 visits separated by absence gap/departure in restricted hours)."
+                    )
                 ),
                 severity=AlertSeverity.HIGH if sps_result.sps >= self.policy.high_sps_threshold else AlertSeverity.MEDIUM,
                 title=(

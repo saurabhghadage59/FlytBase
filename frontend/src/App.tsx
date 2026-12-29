@@ -70,7 +70,7 @@ export default function App() {
 
   // Video & overlay playback
   const [isPlaying, setIsPlaying] = useState(false);
-  const [rightTab, setRightTab] = useState<"analytics" | "alert">("analytics");
+  const [mainTab, setMainTab] = useState<"monitor" | "alerts">("monitor");
   const [bottomTab, setBottomTab] = useState<"insights" | "log">("insights");
   const [opNote, setOpNote] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
@@ -99,7 +99,6 @@ export default function App() {
       if (fr.length) setSelectedFrameId((prev) => prev || fr[0].frame_id);
       if (al.length) {
         setSelectedAlert(await api.alertDetail(al[0].alert_id, ds));
-        setRightTab("alert");
       } else {
         setSelectedAlert(null);
       }
@@ -330,6 +329,20 @@ export default function App() {
           <span className="px-2 py-0.5 rounded bg-[#0E1729] border border-sky-500/30 text-[11px] text-sky-300 font-mono">
             REAL VIDEO · CUSTOM YOLO11N
           </span>
+          <div className="flex items-center gap-1 ml-2 bg-[#060B16] border border-slate-800 rounded p-0.5">
+            <button
+              onClick={() => setMainTab("monitor")}
+              className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${mainTab === "monitor" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:text-slate-200"}`}
+            >
+              Live Monitor
+            </button>
+            <button
+              onClick={() => setMainTab("alerts")}
+              className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 transition ${mainTab === "alerts" ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-400 hover:text-slate-200"}`}
+            >
+              <AlertTriangle size={11} /> Alerts & Escalation ({alerts.length})
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -391,7 +404,213 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Tactical Grid: Left 8 Cols (Hero Feed + Bottom Stats/Behavior) | Right 4 Cols (Tracking, Heatmap, Analytics/Alert) */}
+      {/* Main Tactical Content: Live Monitor vs Dedicated Alerts & Escalation Tab */}
+      {mainTab === "alerts" ? (
+        <div className="flex-1 grid lg:grid-cols-12 gap-3 p-3">
+          {/* Left 4 Cols: Alert Queue */}
+          <div className="lg:col-span-4 rounded-lg border border-slate-800 bg-[#0A1120] p-3 flex flex-col gap-2 max-h-[calc(100vh-120px)] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+              <span className="font-semibold text-slate-100 flex items-center gap-1.5">
+                <AlertTriangle size={14} className="text-amber-400" /> Alert Queue ({alerts.length})
+              </span>
+              <span className="text-[10px] text-slate-400">One alert per event</span>
+            </div>
+            {alerts.length === 0 ? (
+              <div className="rounded bg-[#060B16] border border-slate-800 p-4 text-center text-slate-400">
+                No alerts raised for the current dataset.
+              </div>
+            ) : (
+              alerts.map((a) => {
+                const active = selectedAlert?.alert_id === a.alert_id;
+                const rules = a.triggered_rules?.length ? a.triggered_rules : [a.rule_id];
+                return (
+                  <button
+                    key={a.alert_id}
+                    onClick={async () => setSelectedAlert(await api.alertDetail(a.alert_id, dataset))}
+                    className={`text-left rounded-lg border p-2.5 space-y-1.5 transition ${active ? "border-amber-500/60 bg-amber-950/20" : "border-slate-800 bg-[#060B16] hover:border-slate-700"}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-sky-300">{a.alert_id}</span>
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${a.severity === "high" ? "bg-red-500/20 text-red-300 border border-red-500/40" : "bg-amber-500/20 text-amber-300 border border-amber-500/40"}`}>
+                        {a.severity} · {a.status}
+                      </span>
+                    </div>
+                    <div className="text-slate-200 font-medium">{a.title}</div>
+                    <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400 font-mono">
+                      <span>Zone: <strong className="text-slate-200">{a.zone}</strong></span>
+                      <span>Dwell: <strong className="text-slate-200">{a.dwell_time_seconds ?? 0}s</strong></span>
+                      <span>SPS: <strong className="text-orange-300">{(a.sps / 100).toFixed(2)}</strong></span>
+                      <span>ECS: <strong className="text-sky-300">{(a.ecs / 100).toFixed(2)}</strong></span>
+                    </div>
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {rules.map((r) => (
+                        <span key={r} className="px-1.5 py-0.5 rounded bg-slate-800/90 border border-slate-700 font-mono text-[9px] text-sky-300">
+                          {r}
+                        </span>
+                      ))}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* Right 8 Cols: Detailed Alert Investigation & Operator Escalation */}
+          <div className="lg:col-span-8 rounded-lg border border-slate-800 bg-[#0A1120] p-4 flex flex-col gap-3">
+            {!selectedAlert ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-slate-400 gap-2 py-12">
+                <Shield size={32} className="text-slate-600" />
+                <div>Select an alert from the queue to inspect rules, SPS/ECS breakdown, and escalation history.</div>
+              </div>
+            ) : (
+              <>
+                {/* Alert Header */}
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                        {selectedAlert.alert_id}
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-400">Event {selectedAlert.event_id}</span>
+                      <span className="font-mono text-[11px] text-slate-400">Zone: <strong className="text-slate-200">{selectedAlert.zone}</strong></span>
+                      <span className="font-mono text-[11px] text-slate-400">Dwell: <strong className="text-amber-300">{selectedAlert.dwell_time_seconds ?? 0}s</strong></span>
+                    </div>
+                    <h2 className="text-base font-semibold text-slate-100">{selectedAlert.title}</h2>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`px-2.5 py-1 rounded text-xs font-semibold uppercase ${selectedAlert.severity === "high" ? "bg-red-500/20 text-red-300 border border-red-500/40" : "bg-amber-500/20 text-amber-300 border border-amber-500/40"}`}>
+                      {selectedAlert.severity}
+                    </span>
+                    <span className="px-2.5 py-1 rounded text-xs font-mono uppercase bg-slate-800 text-slate-200 border border-slate-700">
+                      {selectedAlert.status}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Fired Rules & Plain-Language Reasons */}
+                <div className="rounded-lg bg-[#060B16] border border-slate-800 p-3 space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Fired Rules ({(selectedAlert.triggered_rules?.length ? selectedAlert.triggered_rules : [selectedAlert.rule_id]).length})
+                  </div>
+                  <div className="space-y-1.5">
+                    {(selectedAlert.triggered_rules?.length ? selectedAlert.triggered_rules : [selectedAlert.rule_id]).map((rid) => (
+                      <div key={rid} className="flex flex-col sm:flex-row sm:items-center gap-1.5 rounded bg-[#0A1120] border border-slate-800/80 px-2.5 py-1.5">
+                        <span className="px-2 py-0.5 rounded bg-sky-950/70 border border-sky-500/30 font-mono text-[10px] text-sky-300 shrink-0">
+                          {rid}
+                        </span>
+                        <span className="text-[11px] text-slate-300">
+                          {selectedAlert.rule_reasons?.[rid] || selectedAlert.rationale}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {selectedAlert.two_dimensional_interpretation && (
+                    <div className="text-[11px] text-sky-200 pt-1 border-t border-slate-800/80">
+                      <strong>2D Interpretation:</strong> {selectedAlert.two_dimensional_interpretation}
+                    </div>
+                  )}
+                  <div className="text-[11px] text-amber-300">
+                    <strong>Recommended Action:</strong> {selectedAlert.recommended_action}
+                  </div>
+                </div>
+
+                {/* SPS & ECS Factor Breakdowns */}
+                <div className="grid md:grid-cols-2 gap-3">
+                  <div className="rounded-lg bg-[#060B16] border border-slate-800 p-3 space-y-2">
+                    <div className="flex justify-between items-center">
+                      <span className="font-semibold text-orange-300">Security Pressure Score (SPS)</span>
+                      <span className="font-mono text-sm font-bold text-orange-300">{(selectedAlert.sps / 100).toFixed(2)} ({selectedAlert.sps.toFixed(1)}/100)</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {selectedAlert.sps_terms.map((t) => (
+                        <div key={t.term} className="space-y-0.5">
+                          <div className="flex justify-between text-[11px] font-mono">
+                            <span className="text-slate-300">{t.term}</span>
+                            <span className="text-slate-200">{t.value} × {t.weight} = {t.contribution}</span>
+                          </div>
+                          <div className="h-1.5 rounded bg-slate-800 overflow-hidden">
+                            <div className="h-full bg-orange-400" style={{ width: `${Math.min(100, t.value)}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg bg-[#060B16] border border-slate-800 p-3 space-y-2">
+                    <div className="flex justify-between items-center">
+                      <span className="font-semibold text-sky-300">Evidence Confidence Score (ECS)</span>
+                      <span className="font-mono text-sm font-bold text-sky-300">{(selectedAlert.ecs / 100).toFixed(2)} ({selectedAlert.ecs.toFixed(1)}/100)</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {selectedAlert.ecs_terms.map((t) => (
+                        <div key={t.term} className="space-y-0.5">
+                          <div className="flex justify-between text-[11px] font-mono">
+                            <span className="text-slate-300">{t.term}</span>
+                            <span className="text-slate-200">{t.value} × {t.weight} = {t.contribution}</span>
+                          </div>
+                          <div className="h-1.5 rounded bg-slate-800 overflow-hidden">
+                            <div className="h-full bg-sky-400" style={{ width: `${Math.min(100, t.value)}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Operator Escalation + Supporting Evidence Frames */}
+                <div className="grid md:grid-cols-2 gap-3">
+                  <div className="rounded-lg bg-[#060B16] border border-slate-800 p-3 space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Operator Escalation · {selectedAlert.status.toUpperCase()}
+                    </div>
+                    <input
+                      value={opNote}
+                      onChange={(e) => setOpNote(e.target.value)}
+                      placeholder="Add operator escalation note..."
+                      className="w-full bg-[#0A1120] border border-slate-700 rounded px-2.5 py-1.5 text-xs"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <button onClick={() => handleOperatorAction("acknowledged")} className="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Acknowledge</button>
+                      <button onClick={() => handleOperatorAction("escalated")} className="px-3 py-1.5 rounded bg-red-600 hover:bg-red-500 text-white font-semibold">Escalate</button>
+                      <button onClick={() => handleOperatorAction("dismissed")} className="px-3 py-1.5 rounded bg-slate-700 hover:bg-slate-600 text-white font-semibold">Dismiss</button>
+                    </div>
+                    {selectedAlert.operator_actions?.length > 0 && (
+                      <div className="pt-2 border-t border-slate-800 space-y-1 max-h-24 overflow-y-auto">
+                        {selectedAlert.operator_actions.map((act) => (
+                          <div key={act.action_id} className="text-[10px] font-mono text-slate-300">
+                            [{act.acted_at.slice(11, 19)}Z] <strong className="text-sky-300">{act.action_status.toUpperCase()}</strong> {act.operator_note ? `— ${act.operator_note}` : ""}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg bg-[#060B16] border border-slate-800 p-3 space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Supporting Evidence Frames ({selectedAlert.evidence_timeline?.length || selectedAlert.evidence_frame_ids?.length || 0})
+                    </div>
+                    <div className="max-h-36 overflow-y-auto space-y-1">
+                      {(selectedAlert.evidence_timeline || []).map((ev) => (
+                        <button
+                          key={ev.frame_id}
+                          onClick={() => {
+                            jumpToFrame(ev.frame_id);
+                            setMainTab("monitor");
+                          }}
+                          className="w-full text-left px-2 py-1 rounded bg-[#0A1120] hover:bg-slate-800 border border-slate-800/80 text-[10px] font-mono text-slate-300 flex justify-between"
+                        >
+                          <span className="text-sky-400">{ev.frame_id}</span>
+                          <span>{ev.zone} · {ev.timestamp.slice(11, 19)}Z</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      ) : (
       <div className="flex-1 grid lg:grid-cols-12 gap-3 p-3">
         {/* LEFT 8 COLS */}
         <div className="lg:col-span-8 flex flex-col gap-3">
@@ -656,142 +875,52 @@ export default function App() {
             <canvas ref={heatmapRef} width={360} height={125} className="w-full rounded border border-slate-800" />
           </div>
 
-          {/* 3. Tabbed Panel: Object Types Donut vs Active Alert ("Why?") & Operator Escalation */}
+          {/* 3. Object Types & Summary (Alerts moved to dedicated Alerts & Escalation tab) */}
           <div className="rounded-lg border border-slate-800 bg-[#0A1120] p-3 flex-1 flex flex-col gap-2">
-            <div className="flex gap-1 border-b border-slate-800 pb-2">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+              <span className="font-semibold text-slate-200">Object Types & Summary</span>
               <button
-                onClick={() => setRightTab("analytics")}
-                className={`px-2.5 py-1 rounded text-[11px] font-semibold ${rightTab === "analytics" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:bg-slate-800"}`}
+                onClick={() => setMainTab("alerts")}
+                className="px-2 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25"
               >
-                Object Types & Summary
-              </button>
-              <button
-                onClick={() => setRightTab("alert")}
-                className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 ${rightTab === "alert" ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-400 hover:bg-slate-800"}`}
-              >
-                <AlertTriangle size={11} /> Alerts & Escalation ({alerts.length})
+                <AlertTriangle size={10} /> {alerts.length} Alert(s) →
               </button>
             </div>
-
-            {rightTab === "analytics" ? (
-              <div className="space-y-2">
-                <div className="text-[11px] text-slate-300 bg-[#060B16] border border-slate-800 rounded p-2">
-                  {overview?.summary}
-                </div>
-                {donutData.length ? (
-                  <div className="grid grid-cols-2 items-center">
-                    <div className="h-36">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie data={donutData} dataKey="value" nameKey="name" innerRadius={28} outerRadius={50} paddingAngle={2}>
-                            {donutData.map((_, i) => (
-                              <Cell key={i} fill={DONUT_COLORS[i % DONUT_COLORS.length]} />
-                            ))}
-                          </Pie>
-                          <Tooltip />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    </div>
-                    <div className="space-y-1 text-[11px]">
-                      {donutData.map((d, i) => (
-                        <div key={d.name} className="flex justify-between">
-                          <span style={{ color: DONUT_COLORS[i % DONUT_COLORS.length] }}>● {d.name}</span>
-                          <span className="font-mono">{d.pct}% ({d.value})</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="text-slate-400 py-6 text-center">No object detections in active dataset.</div>
-                )}
+            <div className="space-y-2">
+              <div className="text-[11px] text-slate-300 bg-[#060B16] border border-slate-800 rounded p-2">
+                {overview?.summary}
               </div>
-            ) : !selectedAlert ? (
-              <div className="rounded bg-[#060B16] border border-slate-800 p-3 text-slate-300 space-y-1">
-                <div className="font-semibold text-emerald-300">Normal Clip — 0 Alerts Raised</div>
-                <p className="text-slate-400">
-                  Deterministic rules evaluated {observations.length} observation(s) with zero alerts triggered.
-                  Switch to <strong>Synthetic Regression</strong> to inspect alert escalation and SPS/ECS breakdowns.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <select
-                  value={selectedAlert.alert_id}
-                  onChange={async (e) => setSelectedAlert(await api.alertDetail(e.target.value, dataset))}
-                  className="w-full bg-[#060B16] border border-slate-700 rounded px-2 py-1 text-[11px]"
-                >
-                  {alerts.map((a) => (
-                    <option key={a.alert_id} value={a.alert_id}>
-                      {a.alert_id} · {a.severity.toUpperCase()} ({a.status})
-                    </option>
-                  ))}
-                </select>
-                <div className="rounded bg-[#060B16] border border-slate-800 p-2 space-y-1">
-                  <div className="font-semibold text-slate-100">{selectedAlert.title}</div>
-                  <div>Rule: <code className="text-sky-300">{selectedAlert.rule_id}</code></div>
-                  <div className="text-slate-300">{selectedAlert.rationale}</div>
-                  {selectedAlert.two_dimensional_interpretation && (
-                    <div className="text-sky-200 border-t border-slate-800 pt-1">
-                      <strong>Interpretation:</strong> {selectedAlert.two_dimensional_interpretation}
-                    </div>
-                  )}
-                  <div className="text-amber-300">Action: {selectedAlert.recommended_action}</div>
-                </div>
-                {selectedAlert.evidence_timeline?.length > 0 && (
-                  <div className="rounded bg-[#060B16] border border-slate-800 p-2 space-y-1 max-h-24 overflow-y-auto">
-                    <div className="text-[10px] uppercase text-slate-400">Evidence Timeline (Click to jump)</div>
-                    {selectedAlert.evidence_timeline.map((ev) => (
-                      <div
-                        key={ev.frame_id}
-                        onClick={() => jumpToFrame(ev.frame_id)}
-                        className="text-[10px] font-mono text-slate-300 hover:text-sky-300 cursor-pointer truncate"
-                      >
-                        • <span className="text-sky-400">{ev.frame_id}</span> ({ev.timestamp.slice(11, 19)}Z) — {ev.activity}
-                      </div>
-                    ))}
+              {donutData.length ? (
+                <div className="grid grid-cols-2 items-center">
+                  <div className="h-36">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie data={donutData} dataKey="value" nameKey="name" innerRadius={28} outerRadius={50} paddingAngle={2}>
+                          {donutData.map((_, i) => (
+                            <Cell key={i} fill={DONUT_COLORS[i % DONUT_COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip />
+                      </PieChart>
+                    </ResponsiveContainer>
                   </div>
-                )}
-                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-                  <div className="rounded bg-[#060B16] border border-slate-800 p-1.5">
-                    <div className="font-semibold text-orange-300 mb-0.5">SPS ({(selectedAlert.sps / 100).toFixed(2)})</div>
-                    {selectedAlert.sps_terms.map((t) => (
-                      <div key={t.term} className="flex justify-between font-mono">
-                        <span>{t.term.split(" ")[0]}</span>
-                        <span>{t.value}×{t.weight}={t.contribution}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="rounded bg-[#060B16] border border-slate-800 p-1.5">
-                    <div className="font-semibold text-sky-300 mb-0.5">ECS ({(selectedAlert.ecs / 100).toFixed(2)})</div>
-                    {selectedAlert.ecs_terms.map((t) => (
-                      <div key={t.term} className="flex justify-between font-mono">
-                        <span>{t.term.split(" ")[0]}</span>
-                        <span>{t.value}×{t.weight}={t.contribution}</span>
+                  <div className="space-y-1 text-[11px]">
+                    {donutData.map((d, i) => (
+                      <div key={d.name} className="flex justify-between">
+                        <span style={{ color: DONUT_COLORS[i % DONUT_COLORS.length] }}>● {d.name}</span>
+                        <span className="font-mono">{d.pct}% ({d.value})</span>
                       </div>
                     ))}
                   </div>
                 </div>
-                <div className="rounded bg-[#060B16] border border-slate-800 p-2 space-y-1.5">
-                  <div className="text-[10px] text-slate-400 uppercase">
-                    New → Verifying → Alert/Log → {selectedAlert.status.toUpperCase()}
-                  </div>
-                  <input
-                    value={opNote}
-                    onChange={(e) => setOpNote(e.target.value)}
-                    placeholder="Operator note..."
-                    className="w-full bg-[#0A1120] border border-slate-700 rounded px-2 py-1 text-[11px]"
-                  />
-                  <div className="flex gap-1.5">
-                    <button onClick={() => handleOperatorAction("acknowledged")} className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white">Acknowledge</button>
-                    <button onClick={() => handleOperatorAction("escalated")} className="px-2 py-1 rounded bg-red-600 hover:bg-red-500 text-white">Escalate</button>
-                    <button onClick={() => handleOperatorAction("dismissed")} className="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-white">Dismiss</button>
-                  </div>
-                </div>
-              </div>
-            )}
+              ) : (
+                <div className="text-slate-400 py-6 text-center">No object detections in active dataset.</div>
+              )}
+            </div>
           </div>
         </aside>
       </div>
+      )}
 
       {/* Ask Sentinel Slide-Over */}
       {chatOpen && (

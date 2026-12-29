@@ -193,6 +193,18 @@ class DashboardQueryService:
                 item["metadata"] = _safe_json_loads(
                     item.pop("metadata_json", "{}"), {}
                 )
+                item["triggered_rules"] = item["metadata"].get("triggered_rules") or (
+                    [item["rule_id"]] if item.get("rule_id") else []
+                )
+                dwell_s = 0.0
+                if item.get("first_seen") and item.get("last_seen"):
+                    try:
+                        t1 = datetime.fromisoformat(str(item["first_seen"]))
+                        t2 = datetime.fromisoformat(str(item["last_seen"]))
+                        dwell_s = round(max(0.0, (t2 - t1).total_seconds()), 2)
+                    except Exception:
+                        dwell_s = 0.0
+                item["dwell_time_seconds"] = dwell_s
                 results.append(item)
             return results
         finally:
@@ -233,6 +245,19 @@ class DashboardQueryService:
             detail["metadata"] = _safe_json_loads(
                 detail.pop("metadata_json", "{}"), {}
             )
+            detail["triggered_rules"] = detail["metadata"].get("triggered_rules") or (
+                [detail["rule_id"]] if detail.get("rule_id") else []
+            )
+            detail["rule_reasons"] = detail["metadata"].get("rule_reasons") or {}
+            dwell_s = 0.0
+            if detail.get("first_seen") and detail.get("last_seen"):
+                try:
+                    t1 = datetime.fromisoformat(str(detail["first_seen"]))
+                    t2 = datetime.fromisoformat(str(detail["last_seen"]))
+                    dwell_s = round(max(0.0, (t2 - t1).total_seconds()), 2)
+                except Exception:
+                    dwell_s = 0.0
+            detail["dwell_time_seconds"] = dwell_s
 
             bundle = None
             if _table_exists(conn, "evidence_bundles") and detail.get("event_id"):
@@ -399,6 +424,19 @@ class DashboardQueryService:
             detail["metadata"] = _safe_json_loads(
                 detail.pop("metadata_json", "{}"), {}
             )
+            detail["triggered_rules"] = detail["metadata"].get("triggered_rules") or (
+                [detail["rule_id"]] if detail.get("rule_id") else []
+            )
+            detail["rule_reasons"] = detail["metadata"].get("rule_reasons") or {}
+            dwell_s = 0.0
+            if detail.get("first_seen") and detail.get("last_seen"):
+                try:
+                    t1 = datetime.fromisoformat(str(detail["first_seen"]))
+                    t2 = datetime.fromisoformat(str(detail["last_seen"]))
+                    dwell_s = round(max(0.0, (t2 - t1).total_seconds()), 2)
+                except Exception:
+                    dwell_s = 0.0
+            detail["dwell_time_seconds"] = dwell_s
 
             detail["score"] = None
             if _table_exists(conn, "event_scores"):

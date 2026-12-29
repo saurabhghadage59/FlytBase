@@ -115,4 +115,6 @@ class AlertRulePolicy(BaseModel):
     strong_ecs_threshold: float = Field(default=70.0, ge=0.0, le=100.0)
     low_ecs_threshold: float = Field(default=50.0, ge=0.0, le=100.0)
     repeated_restricted_hours_min_obs: int = Field(default=2, ge=1)
+    repeat_absence_gap_seconds: float = Field(default=5.0, ge=1.0, le=3600.0)
+    repeat_min_visits: int = Field(default=2, ge=2)
     dedup_window_seconds: int = Field(default=3600, ge=60, le=86400)

@@ -196,6 +196,9 @@ class ScoringAndAlertService:
 
                 # Evaluate alert rules A-E
                 evaluations = self.alert_engine.evaluate(event, obs_list, sps_res, ecs_res)
+                # Record all rule evaluations, then emit at most ONE alert per event
+                # listing all triggered rules.
+                triggered_rules = []
                 for ev_res in evaluations:
                     conn.execute(
                         """
@@ -220,18 +223,39 @@ class ScoringAndAlertService:
                         ),
                     )
                     report.rule_evaluations_recorded += 1
+                    if ev_res.triggered and ev_res.severity is not None:
+                        triggered_rules.append(ev_res)
 
-                    if not ev_res.triggered or ev_res.severity is None:
-                        continue
+                if triggered_rules:
+                    sev_rank = {"high": 3, "medium": 2, "low": 1, "info": 0}
+                    primary = max(
+                        triggered_rules,
+                        key=lambda r: sev_rank.get(r.severity.value if r.severity else "info", 0),
+                    )
+                    fired_ids = [r.rule_id for r in triggered_rules]
+                    combined_reason = " | ".join(
+                        f"[{r.rule_id}] {r.reason}" for r in triggered_rules
+                    )
+                    alert_meta = json.dumps(
+                        {
+                            "observation_ids": bundle.observation_ids,
+                            "telemetry_ids": bundle.telemetry_ids,
+                            "limitations": bundle.limitations,
+                            "identity_disclaimer": bundle.identity_disclaimer,
+                            "triggered_rules": fired_ids,
+                            "rule_reasons": {r.rule_id: r.reason for r in triggered_rules},
+                        },
+                        sort_keys=True,
+                    )
 
-                    # Deduplicate by (event_id, rule_id) within dedup_window_seconds
+                    # Deduplicate by event_id within dedup_window_seconds (one alert per event)
                     existing = conn.execute(
                         """
                         SELECT alert_id, created_at FROM alerts
-                        WHERE event_id = ? AND rule_id = ?
+                        WHERE event_id = ?
                         ORDER BY created_at DESC LIMIT 1;
                         """,
-                        (event.event_id, ev_res.rule_id),
+                        (event.event_id,),
                     ).fetchone()
 
                     should_update = False
@@ -252,6 +276,7 @@ class ScoringAndAlertService:
                                 rationale = ?,
                                 evidence_frame_ids_json = ?,
                                 metadata_json = ?,
+                                rule_id = ?,
                                 sps = ?,
                                 ecs = ?,
                                 band = ?,
@@ -261,23 +286,16 @@ class ScoringAndAlertService:
                             WHERE alert_id = ?;
                             """,
                             (
-                                ev_res.severity.value,
-                                ev_res.title or ev_res.rule_id,
-                                ev_res.reason,
+                                primary.severity.value,
+                                primary.title or primary.rule_id,
+                                combined_reason,
                                 json.dumps(bundle.frame_ids),
-                                json.dumps(
-                                    {
-                                        "observation_ids": bundle.observation_ids,
-                                        "telemetry_ids": bundle.telemetry_ids,
-                                        "limitations": bundle.limitations,
-                                        "identity_disclaimer": bundle.identity_disclaimer,
-                                    },
-                                    sort_keys=True,
-                                ),
+                                alert_meta,
+                                primary.rule_id,
                                 sps_res.sps,
                                 ecs_res.ecs,
                                 sps_res.severity_band.value,
-                                ev_res.recommended_action,
+                                primary.recommended_action,
                                 bundle.bundle_id,
                                 now_iso,
                                 existing["alert_id"],
@@ -285,7 +303,7 @@ class ScoringAndAlertService:
                         )
                         report.alerts_deduplicated_updated += 1
                     else:
-                        alert_id = f"ALT-{event.event_id}-{ev_res.rule_id[:6]}"
+                        alert_id = f"ALT-{event.event_id}"
                         conn.execute(
                             """
                             INSERT OR IGNORE INTO alerts (
@@ -300,34 +318,27 @@ class ScoringAndAlertService:
                                 event.event_id,
                                 now_iso,
                                 event.zone.value,
-                                ev_res.severity.value,
+                                primary.severity.value,
                                 "active",
-                                ev_res.title or ev_res.rule_id,
-                                ev_res.reason,
+                                primary.title or primary.rule_id,
+                                combined_reason,
                                 json.dumps(bundle.frame_ids),
-                                json.dumps(
-                                    {
-                                        "observation_ids": bundle.observation_ids,
-                                        "telemetry_ids": bundle.telemetry_ids,
-                                        "limitations": bundle.limitations,
-                                        "identity_disclaimer": bundle.identity_disclaimer,
-                                    },
-                                    sort_keys=True,
-                                ),
-                                ev_res.rule_id,
+                                alert_meta,
+                                primary.rule_id,
                                 sps_res.sps,
                                 ecs_res.ecs,
                                 sps_res.severity_band.value,
-                                ev_res.recommended_action,
+                                primary.recommended_action,
                                 bundle.bundle_id,
                                 now_iso,
                             ),
                         )
                         report.alerts_created += 1
 
-                    report.alerts_by_rule[ev_res.rule_id] = (
-                        report.alerts_by_rule.get(ev_res.rule_id, 0) + 1
-                    )
+                    for r in triggered_rules:
+                        report.alerts_by_rule[r.rule_id] = (
+                            report.alerts_by_rule.get(r.rule_id, 0) + 1
+                        )
 
         logger.info(
             "Stage 3 scoring complete: events=%d bundles=%d alerts_created=%d alerts_dedup_updated=%d",
