@@ -103,3 +103,19 @@ activities:
 perception:
   confidence_threshold: 0.35
   img_size: 640
+
+upload_security_scoring:
+  model_repo: dronefreak/visdrone-yolo11m
+  model_path: models/visdrone_yolo11m_best.pt
+  imgsz: 960
+  conf: 0.25
+  target_fps: 5.0
+  restricted_zone_points: 40
+  night_points: 30
+  long_stay_points: 20
+  repeat_visit_points: 10
+  alert_threshold: 70
+  long_stay_min_seconds: 5.0
+  repeat_gap_seconds: 2.0
+  night_start_hour: 22
+  night_end_hour: 6

@@ -86,9 +86,20 @@ export default function App() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [localVideoUrl, setLocalVideoUrl] = useState<string | null>(null);
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
-  const [mainTab, setMainTab] = useState<"monitor" | "alerts">("monitor");
+  const [mainTab, setMainTab] = useState<"upload_real" | "monitor" | "alerts">("upload_real");
   const [inputMode, setInputMode] = useState<"upload" | "camera">("upload");
   const [bottomTab, setBottomTab] = useState<"insights" | "log">("insights");
+
+  // Real-only uploaded drone video state (zero sample/hardcoded data)
+  const [realUploadFile, setRealUploadFile] = useState<File | null>(null);
+  const [realLocation, setRealLocation] = useState<string>("");
+  const [realStartTime, setRealStartTime] = useState<string>("");
+  const [realZonePoly, setRealZonePoly] = useState<Array<[number, number]>>([]);
+  const [realPreviewUrl, setRealPreviewUrl] = useState<string | null>(null);
+  const [realLoading, setRealLoading] = useState<boolean>(false);
+  const [realResult, setRealResult] = useState<Record<string, any> | null>(null);
+  const [realError, setRealError] = useState<string | null>(null);
+  const realZoneCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Live Camera state
   const [zonesCfg, setZonesCfg] = useState<Array<{ zone_id: string; display_name: string; polygon: number[][] }>>([]);
@@ -725,6 +736,67 @@ export default function App() {
     drawVideoOverlay();
   }, [selectedFrame, frames, liveFrames, zonesCfg, zone]);
 
+  const runRealUploadAnalysis = async (
+    fileToRun: File | null = realUploadFile,
+    polyOverride: Array<[number, number]> = realZonePoly
+  ) => {
+    if (!fileToRun) return;
+    setRealLoading(true);
+    setRealError(null);
+    setRealResult(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", fileToRun);
+      fd.append("location", realLocation.trim());
+      fd.append("start_time", realStartTime.trim());
+      fd.append("zone_polygon", polyOverride.length >= 3 ? JSON.stringify(polyOverride) : "");
+      const res = await fetch("/api/upload-analyze", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || `Upload analysis failed (${res.status})`);
+      }
+      setRealResult(data);
+    } catch (e) {
+      setRealError(e instanceof Error ? e.message : "Upload analysis failed.");
+    } finally {
+      setRealLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const canvas = realZoneCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (realZonePoly.length === 0) return;
+    ctx.save();
+    ctx.strokeStyle = "#F59E0B";
+    ctx.lineWidth = 2.5;
+    ctx.fillStyle = "rgba(245, 158, 11, 0.18)";
+    ctx.beginPath();
+    realZonePoly.forEach(([nx, ny], i) => {
+      const px = nx * canvas.width;
+      const py = ny * canvas.height;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    if (realZonePoly.length >= 3) {
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.stroke();
+    realZonePoly.forEach(([nx, ny], i) => {
+      ctx.fillStyle = "#FBBF24";
+      ctx.beginPath();
+      ctx.arc(nx * canvas.width, ny * canvas.height, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = "bold 11px monospace";
+      ctx.fillText(`Z${i + 1}`, nx * canvas.width + 6, ny * canvas.height - 4);
+    });
+    ctx.restore();
+  }, [realZonePoly, realPreviewUrl, realResult]);
+
   const togglePlay = () => {
     if (!videoRef.current) return;
     if (videoRef.current.paused) {
@@ -788,16 +860,22 @@ export default function App() {
           </span>
           <div className="flex items-center gap-1 ml-2 bg-[#060B16] border border-slate-800 rounded p-0.5">
             <button
+              onClick={() => setMainTab("upload_real")}
+              className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${mainTab === "upload_real" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : "text-slate-400 hover:text-slate-200"}`}
+            >
+              Upload Drone Video (Real)
+            </button>
+            <button
               onClick={() => setMainTab("monitor")}
               className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${mainTab === "monitor" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:text-slate-200"}`}
             >
-              Live Monitor
+              Demo (Sample Data)
             </button>
             <button
               onClick={() => setMainTab("alerts")}
               className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 transition ${mainTab === "alerts" ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-400 hover:text-slate-200"}`}
             >
-              <AlertTriangle size={11} /> Alerts ({alerts.length})
+              <AlertTriangle size={11} /> Demo Alerts ({alerts.length})
             </button>
           </div>
         </div>
@@ -945,8 +1023,266 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Tactical Content: Live Monitor vs Clean, Self-Explanatory Alerts & Escalation Tab */}
-      {mainTab === "alerts" ? (
+      {/* Main Content: Real-Only Upload vs Demo Monitor vs Demo Alerts */}
+      {mainTab === "upload_real" ? (
+        <div className="flex-1 p-4 max-w-[1600px] w-full mx-auto space-y-4">
+          <div className="rounded-xl border border-slate-800 bg-[#0A1120] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <h1 className="text-sm font-bold text-emerald-300 flex items-center gap-2">
+                  <Upload size={15} /> Real Drone Video Analysis (VisDrone YOLO11m + ByteTrack · 5 FPS)
+                </h1>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Results come strictly from your uploaded video only. No sample data or default location is used (blank = &quot;unknown&quot;).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={realLocation}
+                  onChange={(e) => setRealLocation(e.target.value)}
+                  placeholder="Location (optional, blank = unknown)"
+                  className="bg-[#060B16] border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100 w-56"
+                />
+                <input
+                  type="text"
+                  value={realStartTime}
+                  onChange={(e) => setRealStartTime(e.target.value)}
+                  placeholder="Start time HH:MM (blank = unknown)"
+                  className="bg-[#060B16] border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100 w-52"
+                />
+                <label className="cursor-pointer px-3 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold flex items-center gap-1.5">
+                  <Upload size={13} /> {realUploadFile ? realUploadFile.name.slice(0, 22) : "Upload Drone Video"}
+                  <input
+                    type="file"
+                    accept=".mp4,.avi,.mov,.mkv"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      if (!f) return;
+                      setRealUploadFile(f);
+                      setRealZonePoly([]);
+                      setRealPreviewUrl((prev) => {
+                        if (prev) URL.revokeObjectURL(prev);
+                        return URL.createObjectURL(f);
+                      });
+                      void runRealUploadAnalysis(f, []);
+                    }}
+                  />
+                </label>
+                {realUploadFile && (
+                  <button
+                    onClick={() => void runRealUploadAnalysis()}
+                    disabled={realLoading}
+                    className="px-3 py-1.5 rounded bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-semibold"
+                  >
+                    {realLoading ? "Processing (~5 FPS)..." : "Re-Analyze"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>Restricted Zone (User-Drawn):</strong> Click on the frame below to draw polygon vertices (3+ points). With no zone drawn, zone score = 0/40.{" "}
+                <strong className="text-amber-300">Warning: Image-space zones are unreliable if the drone camera moves or pans.</strong>
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-slate-300">Vertices: {realZonePoly.length}</span>
+                <button
+                  onClick={() => setRealZonePoly([])}
+                  className="px-2 py-0.5 rounded border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200"
+                >
+                  Clear Zone
+                </button>
+              </div>
+            </div>
+
+            {realError && (
+              <div className="rounded-lg border border-rose-500/50 bg-rose-950/40 px-3 py-2 text-rose-200">
+                {realError}
+              </div>
+            )}
+
+            {realLoading && (
+              <div className="rounded-lg border border-sky-500/40 bg-sky-950/30 px-4 py-6 text-center text-sky-200 font-mono">
+                Running VisDrone YOLO11m (imgsz=960, conf=0.25) + ByteTrack at ~5 FPS and encoding annotated video...
+              </div>
+            )}
+          </div>
+
+          {!realResult && !realLoading && !realPreviewUrl && (
+            <div className="rounded-xl border border-slate-800 bg-[#0A1120] p-12 text-center text-slate-400">
+              Upload a drone video above to run real object detection, tracking, and security scoring. No sample data is shown here.
+            </div>
+          )}
+
+          {(realPreviewUrl || realResult) && (
+            <div className="grid lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-7 space-y-3">
+                {realResult && (
+                  <div className="rounded-xl border border-slate-800 bg-[#0A1120] overflow-hidden">
+                    <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-sky-300">Annotated Video ({realResult.run_id})</span>
+                      <span className="font-mono text-slate-400">{realResult.model}</span>
+                    </div>
+                    <video
+                      key={realResult.annotated_video_url}
+                      src={realResult.annotated_video_url}
+                      autoPlay
+                      muted
+                      playsInline
+                      loop
+                      controls
+                      className="w-full max-h-[380px] object-contain bg-black"
+                    />
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-slate-800 bg-[#0A1120] overflow-hidden">
+                  <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-amber-300">Draw Restricted Zone on Video Frame (Click to add vertices)</span>
+                    <span className="font-mono text-slate-400">{realZonePoly.length >= 3 ? "Zone Active (40 pts)" : "No Zone (0 pts)"}</span>
+                  </div>
+                  <div className="relative bg-black flex justify-center">
+                    {realResult?.first_frame_url ? (
+                      <img src={realResult.first_frame_url} alt="First frame for zone drawing" className="w-full max-h-[260px] object-contain" />
+                    ) : (
+                      <video src={realPreviewUrl || undefined} muted playsInline className="w-full max-h-[260px] object-contain" />
+                    )}
+                    <canvas
+                      ref={realZoneCanvasRef}
+                      width={640}
+                      height={360}
+                      onClick={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                        const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+                        setRealZonePoly((prev) => [...prev, [Number(nx.toFixed(4)), Number(ny.toFixed(4))]]);
+                      }}
+                      className="absolute inset-0 w-full h-full cursor-crosshair"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 space-y-3">
+                {realResult && (
+                  <>
+                    <div className="rounded-xl border border-slate-800 bg-[#0A1120] p-4 space-y-3">
+                      <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">Upload Summary & Real Counts</h2>
+                      <p className="text-xs text-slate-200 leading-relaxed">{realResult.summary}</p>
+                      <div className="grid grid-cols-4 gap-2 text-center">
+                        <div className="rounded-lg bg-[#060B16] border border-slate-800 p-2">
+                          <div className="text-[10px] text-slate-400">Frames (5 FPS)</div>
+                          <div className="text-base font-bold text-sky-300">{realResult.counts.frames_processed}</div>
+                        </div>
+                        <div className="rounded-lg bg-[#060B16] border border-slate-800 p-2">
+                          <div className="text-[10px] text-slate-400">Detections</div>
+                          <div className="text-base font-bold text-slate-100">{realResult.counts.total_detections}</div>
+                        </div>
+                        <div className="rounded-lg bg-[#060B16] border border-slate-800 p-2">
+                          <div className="text-[10px] text-slate-400">Unique Tracks</div>
+                          <div className="text-base font-bold text-emerald-300">{realResult.counts.unique_tracks}</div>
+                        </div>
+                        <div className="rounded-lg bg-[#060B16] border border-slate-800 p-2">
+                          <div className="text-[10px] text-slate-400">Alerts (&ge;70)</div>
+                          <div className="text-base font-bold text-rose-400">{realResult.counts.alerts}</div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-[#060B16] border border-slate-800 text-slate-300">
+                          Location: <strong>{realResult.location}</strong>
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-[#060B16] border border-slate-800 text-slate-300">
+                          Start Time: <strong>{realResult.start_time}</strong>
+                        </span>
+                        {Object.entries(realResult.counts.unique_tracks_by_class || {}).map(([cls, cnt]) => (
+                          <span key={cls} className="px-2 py-0.5 rounded bg-sky-950/50 border border-sky-500/30 text-sky-200 font-mono">
+                            {cls}: {String(cnt)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-800 bg-[#0A1120] p-4 space-y-2">
+                      <h2 className="text-xs font-bold uppercase tracking-wider text-rose-300">
+                        Alerts (Score &ge; {realResult.scoring_config.alert_threshold}/100)
+                      </h2>
+                      {realResult.alerts.length === 0 ? (
+                        <div className="rounded-lg bg-[#060B16] border border-slate-800 p-3 text-slate-400">
+                          No track reached the alert threshold ({realResult.scoring_config.alert_threshold}/100).
+                        </div>
+                      ) : (
+                        realResult.alerts.map((a: any) => (
+                          <div key={a.alert_id} className="rounded-lg bg-rose-950/25 border border-rose-500/40 p-3 space-y-1">
+                            <div className="flex items-center justify-between font-semibold text-rose-200">
+                              <span>{a.object_class.toUpperCase()} Track #{a.track_id} · Location: {a.location}</span>
+                              <span className="font-mono text-rose-300">Score {a.score}/100</span>
+                            </div>
+                            <div className="text-[11px] text-slate-200">{a.reason}</div>
+                            <div className="text-[10px] font-mono text-slate-400">
+                              {a.first_frame_id} ({a.first_seen_time}) &rarr; {a.last_frame_id} ({a.last_seen_time})
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {realResult && (
+                <div className="lg:col-span-12 rounded-xl border border-slate-800 bg-[#0A1120] p-4">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+                    Object Log &amp; Security Scores (Each Track Logged Once)
+                  </h2>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-[11px]">
+                      <thead>
+                        <tr className="border-b border-slate-800 text-slate-400">
+                          <th className="py-1.5 pr-3">Track</th>
+                          <th className="py-1.5 pr-3">Object</th>
+                          <th className="py-1.5 pr-3">Location</th>
+                          <th className="py-1.5 pr-3">First Seen</th>
+                          <th className="py-1.5 pr-3">Last Seen</th>
+                          <th className="py-1.5 pr-3">Frames</th>
+                          <th className="py-1.5 pr-3">Dwell</th>
+                          <th className="py-1.5 pr-3">Zone (40)</th>
+                          <th className="py-1.5 pr-3">Night (30)</th>
+                          <th className="py-1.5 pr-3">Stay (20)</th>
+                          <th className="py-1.5 pr-3">Repeat (10)</th>
+                          <th className="py-1.5">Total (0-100)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {realResult.tracks.map((t: any) => (
+                          <tr key={t.track_id} className="border-b border-slate-800/60 hover:bg-slate-900/40">
+                            <td className="py-1.5 pr-3 font-mono text-sky-300">#{t.track_id}</td>
+                            <td className="py-1.5 pr-3 font-semibold text-slate-100">{t.object_class}</td>
+                            <td className="py-1.5 pr-3 text-slate-300">{t.location}</td>
+                            <td className="py-1.5 pr-3 font-mono text-slate-300">{t.first_seen_time}</td>
+                            <td className="py-1.5 pr-3 font-mono text-slate-300">{t.last_seen_time}</td>
+                            <td className="py-1.5 pr-3 font-mono text-slate-400">{t.first_frame_id}&rarr;{t.last_frame_id} ({t.frame_count})</td>
+                            <td className="py-1.5 pr-3 font-mono">{t.dwell_seconds}s</td>
+                            <td className="py-1.5 pr-3 font-mono">{t.score_parts.restricted_zone}</td>
+                            <td className="py-1.5 pr-3 font-mono">{t.score_parts.night}</td>
+                            <td className="py-1.5 pr-3 font-mono">{t.score_parts.long_stay}</td>
+                            <td className="py-1.5 pr-3 font-mono">{t.score_parts.repeat_visit}</td>
+                            <td className={`py-1.5 font-mono font-bold ${t.alert_triggered ? "text-rose-400" : "text-emerald-300"}`}>
+                              {t.score}/100
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : mainTab === "alerts" ? (
         <div className="flex-1 grid lg:grid-cols-12 gap-4 p-4 max-w-[1600px] w-full mx-auto">
           {/* Left 4 Cols: Clean Alert Queue */}
           <div className="lg:col-span-4 rounded-xl border border-slate-800/90 bg-[#0A1120] p-4 flex flex-col gap-3 max-h-[calc(100vh-130px)] overflow-y-auto">

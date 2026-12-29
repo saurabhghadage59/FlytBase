@@ -61,6 +61,7 @@ from sentinel.app.perception.video_validator import (
     sanitize_filename,
 )
 from sentinel.app.perception.vlm_client import CachedVLMClient
+from sentinel.app.perception.visdrone_upload import analyze_uploaded_drone_video
 from sentinel.app.schemas import Telemetry, ZoneId
 from sentinel.app.scoring import ScoringAndAlertService
 from sentinel.app.scoring.policy import ECSPolicy, SPSPolicy
@@ -87,7 +88,7 @@ class StartRunRequest(BaseModel):
 
     source_kind: str = Field(..., pattern="^(sample|uploaded)$")
     source_name: str
-    zone: str = "parking"
+    zone: str = "unknown"
     sampling_interval_seconds: float = Field(default=1.0, ge=0.25, le=30.0)
     max_frames: int = Field(default=30, ge=1, le=200)
     confidence_threshold: float = Field(default=0.35, ge=0.05, le=0.95)
@@ -677,6 +678,116 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
             "simulated_telemetry": parsed_tel,
             "telemetry_label": "SIMULATED TELEMETRY — NOT REAL FLIGHT DATA",
         }
+
+    upload_runs_dir = PROJECT_ROOT / "data" / "processing" / "upload_runs"
+
+    @app.post("/api/upload-analyze")
+    async def upload_and_analyze_real(
+        file: UploadFile = File(...),
+        location: str = Form(""),
+        start_time: str = Form(""),
+        zone_polygon: str = Form(""),
+    ) -> dict[str, Any]:
+        """Process an uploaded drone video using VisDrone YOLO11m + ByteTrack only."""
+        raw_name = file.filename or "upload.mp4"
+        ext = Path(raw_name).suffix.lower()
+        if ext not in SUPPORTED_VIDEO_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported video format '{ext}'. Allowed: {sorted(SUPPORTED_VIDEO_EXTENSIONS)}",
+            )
+        data = await file.read()
+        if not data:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload limit.",
+            )
+
+        parsed_poly: list[list[float]] | None = None
+        if zone_polygon.strip():
+            try:
+                raw_poly = json.loads(zone_polygon)
+                if not isinstance(raw_poly, list):
+                    raise ValueError("zone_polygon must be a JSON list")
+                parsed_poly = [
+                    [float(pt[0]), float(pt[1])]
+                    for pt in raw_poly
+                    if isinstance(pt, (list, tuple)) and len(pt) >= 2
+                ]
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid zone_polygon: {exc}") from exc
+
+        run_id = f"UPL-{uuid.uuid4().hex[:8].upper()}"
+        upload_dir = PROJECT_ROOT / "data" / "videos" / "uploads"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        dest = upload_dir / f"{run_id}{ext}"
+        dest.write_bytes(data)
+
+        try:
+            meta = VideoValidator().validate(dest)
+            if meta.duration_seconds is not None and meta.duration_seconds > MAX_VIDEO_DURATION_SECONDS:
+                dest.unlink(missing_ok=True)
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Video duration {meta.duration_seconds:.1f}s exceeds cap {MAX_VIDEO_DURATION_SECONDS:.0f}s.",
+                )
+        except HTTPException:
+            raise
+        except VideoValidationError as exc:
+            dest.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        try:
+            result = await asyncio.to_thread(
+                analyze_uploaded_drone_video,
+                dest,
+                run_id,
+                location=location,
+                start_time_hhmm=start_time,
+                user_polygon=parsed_poly,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        upload_runs_dir.mkdir(parents=True, exist_ok=True)
+        (upload_runs_dir / f"{run_id}.json").write_text(
+            json.dumps(result, indent=2), encoding="utf-8"
+        )
+        return result
+
+    @app.get("/api/upload-runs/{run_id}")
+    def get_upload_run(run_id: str) -> dict[str, Any]:
+        safe_id = sanitize_filename(run_id)
+        p = upload_runs_dir / f"{safe_id}.json"
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail="Upload run not found.")
+        return json.loads(p.read_text(encoding="utf-8"))
+
+    @app.get("/api/upload-runs/{run_id}/annotated-video")
+    def stream_upload_annotated_video(run_id: str) -> FileResponse:
+        safe_id = sanitize_filename(run_id)
+        p = upload_runs_dir / f"{safe_id}.json"
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail="Upload run not found.")
+        info = json.loads(p.read_text(encoding="utf-8"))
+        vpath = Path(info["annotated_video_path"])
+        if not vpath.is_file():
+            raise HTTPException(status_code=404, detail="Annotated video not found.")
+        return FileResponse(vpath, media_type="video/mp4")
+
+    @app.get("/api/upload-runs/{run_id}/first-frame")
+    def get_upload_first_frame(run_id: str) -> FileResponse:
+        safe_id = sanitize_filename(run_id)
+        p = upload_runs_dir / f"{safe_id}.json"
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail="Upload run not found.")
+        info = json.loads(p.read_text(encoding="utf-8"))
+        fpath = info.get("first_frame_path")
+        if not fpath or not Path(fpath).is_file():
+            raise HTTPException(status_code=404, detail="First frame preview not found.")
+        return FileResponse(Path(fpath), media_type="image/jpeg")
 
     @app.post("/api/runs/start")
     def start_run(req: StartRunRequest, dataset: str = Query("real")) -> dict[str, Any]:
