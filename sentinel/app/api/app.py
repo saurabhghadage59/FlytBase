@@ -1295,259 +1295,124 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
     @app.websocket("/api/ws/live-camera")
     async def live_camera_ws(
         websocket: WebSocket,
-        zone: str = Query("main_gate"),
+        location: str = Query("unknown"),
+        altitude: str = Query("unknown"),
         simulated_time: str | None = Query(None),
-        confidence_threshold: float = Query(0.35),
+        zone: str = Query(""),
     ) -> None:
         await websocket.accept()
         import cv2
         import numpy as np
+        from sentinel.app.perception.visdrone_upload import (
+            VideoStreamProcessor,
+            describe_track_crops_vlm,
+        )
 
         session_id = f"CAM-{uuid.uuid4().hex[:8].upper()}"
-        try:
-            default_zone = ZoneId(zone)
-        except Exception:
-            default_zone = ZoneId.MAIN_GATE
-
-        # Optional simulated wall-clock anchor (e.g. "00:01"); default is real UTC time
-        session_real_start = datetime.now(timezone.utc)
-        sim_anchor: datetime | None = None
-        if simulated_time and simulated_time.strip():
-            parts = simulated_time.strip().split(":")
-            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
-                hh = max(0, min(23, int(parts[0])))
-                mm = max(0, min(59, int(parts[1])))
-                sim_anchor = session_real_start.replace(
-                    hour=hh, minute=mm, second=0, microsecond=0
-                )
-
-        # Isolated per-session SQLite DB & tracker (no raw video stored)
-        tmp_dir = tempfile.TemporaryDirectory(prefix=f"sentinel_{session_id}_")
-        session_db_path = Path(tmp_dir.name) / f"{session_id}.db"
-        db = DatabaseManager(session_db_path)
-        db.initialize()
-
-        detector = YoloObjectDetector(
-            DetectorConfig(
-                model_weights=default_model_weights(),
-                confidence_threshold=max(0.05, min(0.95, float(confidence_threshold))),
-                img_size=640,
-                enable_tracking=True,
-                detect_all_coco=True,
-            )
+        video_id = f"VID-{session_id}"
+        loc_val = location.strip() if location and location.strip() else (zone.strip() if zone and zone.strip() else "unknown")
+        alt_val = altitude.strip() if altitude and altitude.strip() else "unknown"
+        is_sim_time = bool(simulated_time and simulated_time.strip())
+        start_hhmm = simulated_time.strip() if is_sim_time else datetime.now().strftime("%H:%M")
+        sim_label = (
+            "SIMULATED TELEMETRY (TIME, LOCATION, ALTITUDE)"
+            if is_sim_time
+            else "LIVE TIME · SIMULATED LOCATION/ALTITUDE"
         )
-        detector.initialize()
-        detector.reset_tracker()
-        active_map = getattr(detector, "_active_classes", None) or dict(SUPPORTED_COCO_CLASSES)
-        name_to_id = {v: k for k, v in active_map.items()}
 
-        adapter = PerceptionAdapter()
-        event_memory = EventMemoryService(db)
-        scoring_svc = ScoringAndAlertService(db)
-        vlm_client = CachedVLMClient()
-        track_votes: dict[int, Counter[str]] = defaultdict(Counter)
-        track_conf_sums: dict[int, dict[str, float]] = defaultdict(dict)
-        described_events: set[str] = set()
-        evidence_dir = PROJECT_ROOT / "data" / "frames" / "camera_evidence" / session_id
+        proc = VideoStreamProcessor(
+            run_id=session_id,
+            video_id=video_id,
+            video_name=f"Live Camera ({session_id})",
+            location=loc_val,
+            start_time_hhmm=start_hhmm,
+            altitude=alt_val,
+            effective_fps=5.0,
+            width=640,
+            height=480,
+            use_tiling=False,
+            tracker_type="botsort",
+            compensate_camera_motion=True,
+            source_mode="live_camera",
+        )
+
+        session_real_start = time.perf_counter()
+        vlm_dispatched: set[str] = set()
+        vlm_cap = 20
         loop = asyncio.get_running_loop()
+        has_vlm_key = bool(os.getenv("SENTINEL_VLM_API_KEY") or os.getenv("GEMINI_API_KEY"))
 
-        def _process_jpeg(jpeg_bytes: bytes, seq: int) -> tuple[dict[str, Any], list[tuple[str, bytes, list[str]]]]:
+        def _process_jpeg(jpeg_bytes: bytes) -> tuple[dict[str, Any], list[tuple[str, str, list[np.ndarray], str]]]:
             t0 = time.perf_counter()
             arr = np.frombuffer(jpeg_bytes, dtype=np.uint8)
             frame_bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
             if frame_bgr is None:
                 raise ValueError("Invalid JPEG frame bytes.")
-            ih, iw = frame_bgr.shape[:2]
 
-            now_real = datetime.now(timezone.utc)
-            if sim_anchor is not None:
-                elapsed_s = max(0.0, (now_real - session_real_start).total_seconds())
-                frame_ts = sim_anchor + timedelta(seconds=elapsed_s)
-            else:
-                frame_ts = now_real
+            rel_sec = max(0.0, time.perf_counter() - session_real_start)
+            step_res = proc.process_frame(frame_bgr, rel_sec, evaluate_live=True)
+            proc_ms = (time.perf_counter() - t0) * 1000.0
 
-            frame_id = f"{session_id}-F{seq:05d}"
-            det_res = detector.detect_array(frame_bgr, frame_id)
+            dets = step_res["detections"]
+            live_alerts = step_res.get("alerts") or []
+            live_log = step_res.get("activity_log") or []
 
-            # Running majority-vote class per track_id within this session
-            for d in det_res.detections:
-                if d.track_id is not None:
-                    track_votes[d.track_id][d.class_name] += 1
-                    track_conf_sums[d.track_id][d.class_name] = (
-                        track_conf_sums[d.track_id].get(d.class_name, 0.0) + d.confidence
-                    )
-                    best_cls = max(
-                        track_votes[d.track_id].keys(),
-                        key=lambda cn: (
-                            track_votes[d.track_id][cn],
-                            track_conf_sums[d.track_id].get(cn, 0.0),
-                            cn,
-                        ),
-                    )
-                    if best_cls != d.class_name:
-                        d.class_name = best_cls
-                        if best_cls in name_to_id:
-                            d.class_id = name_to_id[best_cls]
+            latest_sps = max([float(a.get("peak_sps", 0.0)) for a in live_alerts] + [float(d.get("sps", 0.0)) for d in dets] + [0.0])
+            latest_ecs = max([float(a.get("ecs", 0.0)) for a in live_alerts] + [float(d.get("ecs", 0.0)) for d in dets] + [0.0])
+            latest_band = live_alerts[0]["severity"].upper() if live_alerts else ("WATCH" if latest_sps >= 0.4 else "NORMAL")
+            latest_act = live_alerts[0]["reason"] if live_alerts else (f"{len(dets)} tracked object(s) in frame" if dets else "No objects detected")
 
-            # Build in-memory ExtractedFrame (never writing raw video or non-alert frames)
-            ef = ExtractedFrame(
-                video_id=session_id,
-                frame_id=frame_id,
-                processing_run_id=session_id,
-                original_frame_index=seq - 1,
-                source_timestamp_ms=round((now_real - session_real_start).total_seconds() * 1000.0, 1),
-                timestamp_reliable=True,
-                width=iw,
-                height=ih,
-                original_image_path=f"camera://{session_id}/{frame_id}",
-                extracted_at=frame_ts,
-            )
+            vlm_jobs: list[tuple[str, str, list[np.ndarray], str]] = []
+            if has_vlm_key and len(vlm_dispatched) < vlm_cap:
+                for rec in live_log:
+                    tid = str(rec["track_id"])
+                    if tid in vlm_dispatched or tid in proc.vlm_overrides:
+                        continue
+                    acc = proc.tracks.get(tid)
+                    if acc and acc.crops:
+                        vlm_dispatched.add(tid)
+                        vlm_jobs.append((tid, rec["type"], [c.copy() for c in acc.crops[:3]], rec["movement"]))
+                        if len(vlm_dispatched) >= vlm_cap:
+                            break
 
-            sim_tel = generate_simulated_telemetry(
-                frame_ts, default_zone, step_index=seq - 1
-            )
-            tel_id = f"TEL-SIM-{frame_id}"
-            tel_obj = Telemetry(
-                telemetry_id=tel_id,
-                timestamp=frame_ts,
-                altitude_m=sim_tel.altitude,
-                drone_id="DRN-SIM-01",
-                metadata={
-                    "simulated": True,
-                    "zone": default_zone.value,
-                    "camera_id": f"CAM-{session_id[-4:]}",
-                    "label": sim_tel.label,
-                    "x": sim_tel.x,
-                    "y": sim_tel.y,
-                },
-            )
-            frame_obj, obs_list = adapter.to_frame_and_observations(
-                ef,
-                det_res.detections,
-                annotated_image_path=None,
-                zone=default_zone,
-                video_base_time_utc=frame_ts,
-                telemetry_id=tel_id,
-                model_name=detector.model_name,
-                processing_run_id=session_id,
-            )
-
-            with db.transaction() as conn:
-                TelemetryRepository.insert_if_absent(conn, tel_obj)
-                FrameRepository.insert_if_absent(conn, frame_obj)
-                for obs_obj in obs_list:
-                    ObservationRepository.insert_if_absent(conn, obs_obj)
-
-            event_memory.process_uncorrelated()
-            scoring_rep = scoring_svc.run()
-
-            svc = DashboardQueryService(session_db_path)
-            all_alerts = svc.list_alerts()
-            all_events = svc.list_events()
-
-            # Save ONLY alert evidence frames (never raw video or non-alert frames)
-            alert_saved = False
-            saved_evidence_url: str | None = None
-            if scoring_rep.alerts_created > 0 or scoring_rep.alerts_deduplicated_updated > 0:
-                evidence_dir.mkdir(parents=True, exist_ok=True)
-                ev_orig = evidence_dir / f"{frame_id}.jpg"
-                ev_ann = evidence_dir / f"{frame_id}_annotated.jpg"
-                cv2.imwrite(str(ev_orig), frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])
-                FrameAnnotator().annotate(ev_orig, det_res.detections, ev_ann)
-                alert_saved = True
-                saved_evidence_url = f"/api/camera-evidence/{session_id}/{frame_id}_annotated.jpg"
-
-            # Queue VLM ONLY on key events (new alert or high-interest activity not yet described)
-            vlm_jobs: list[tuple[str, bytes, list[str]]] = []
-            for ev in all_events:
-                eid = ev["event_id"]
-                act = ev.get("activity_summary") or ""
-                has_alert = int(ev.get("alert_count") or 0) > 0
-                is_key = has_alert or act in {
-                    "loitering",
-                    "wandering",
-                    "restricted_zone_entry",
-                    "repeat_visit",
-                }
-                if is_key and eid not in described_events:
-                    described_events.add(eid)
-                    vlm_jobs.append(
-                        (
-                            eid,
-                            jpeg_bytes,
-                            sorted({d.class_name for d in det_res.detections}),
-                        )
-                    )
-
-            obs_payload = [
-                {
-                    "observation_id": o.observation_id,
-                    "frame_id": o.frame_id,
-                    "timestamp": o.timestamp.isoformat(),
-                    "zone": o.zone.value,
-                    "object_category": o.object_category.value if o.object_category else None,
-                    "class_name": o.metadata.get("class_name"),
-                    "track_id": o.metadata.get("track_id"),
-                    "activity": o.activity,
-                    "detector_confidence": o.detector_confidence,
-                }
-                for o in obs_list
-            ]
-            det_payload = [
-                {
-                    **d.model_dump(mode="json"),
-                    "zone": obs_list[idx].zone.value if idx < len(obs_list) else default_zone.value,
-                }
-                for idx, d in enumerate(det_res.detections)
-            ]
-
-            proc_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            top_event = all_events[0] if all_events else None
             payload = {
                 "type": "camera_result",
                 "session_id": session_id,
-                "seq": seq,
-                "frame_id": frame_id,
-                "timestamp": frame_ts.isoformat(),
-                "simulated_time_active": sim_anchor is not None,
-                "processing_ms": proc_ms,
-                "detections": det_payload,
-                "observations": obs_payload,
-                "events": all_events,
-                "alerts": all_alerts,
-                "latest_sps": top_event.get("sps") if top_event else 0.0,
-                "latest_ecs": top_event.get("ecs") if top_event else 0.0,
-                "latest_band": top_event.get("severity_band") if top_event else "NORMAL",
-                "latest_activity": top_event.get("activity_summary") if top_event else "none",
-                "latest_story": top_event.get("summary") if top_event else "Monitoring live camera feed.",
-                "alert_evidence_saved": alert_saved,
-                "saved_evidence_url": saved_evidence_url,
-                "simulated_telemetry": {
-                    "telemetry_id": tel_id,
-                    "simulated": True,
-                    "label": sim_tel.label,
-                    "x": sim_tel.x,
-                    "y": sim_tel.y,
-                    "altitude": sim_tel.altitude,
-                },
+                "video_id": video_id,
+                "frame_id": step_res["frame_id"],
+                "time": step_res["time"],
+                "time_seconds": step_res["time_seconds"],
+                "processing_ms": round(proc_ms, 1),
+                "detections": dets,
+                "activity_log": live_log,
+                "alerts": live_alerts,
+                "decision_report": step_res.get("decision_report"),
+                "latest_sps": round(latest_sps, 3),
+                "latest_ecs": round(latest_ecs, 3),
+                "latest_band": latest_band,
+                "latest_activity": latest_act,
+                "latest_story": latest_act,
+                "simulated_telemetry_label": sim_label,
             }
             return payload, vlm_jobs
 
-        async def _run_vlm_key_event(eid: str, fid: str, jpg: bytes, classes: list[str]) -> None:
-            def _call() -> dict[str, Any]:
-                tmp_jpg = Path(tmp_dir.name) / f"{fid}_vlm.jpg"
-                tmp_jpg.write_bytes(jpg)
-                return vlm_client.describe_frame(tmp_jpg, detected_classes=classes).model_dump(mode="json")
-
+        async def _run_bg_vlm(tid: str, obj_type: str, crops: list[np.ndarray], mov: str) -> None:
             try:
-                vlm_data = await asyncio.to_thread(_call)
+                vlm_out = await asyncio.to_thread(
+                    describe_track_crops_vlm,
+                    tid,
+                    obj_type,
+                    crops,
+                    video_id=video_id,
+                    movement_activity=mov,
+                )
+                proc.apply_vlm_result(tid, vlm_out)
                 await websocket.send_json(
                     {
                         "type": "vlm_update",
                         "session_id": session_id,
-                        "event_id": eid,
-                        "frame_id": fid,
-                        "vlm": vlm_data,
+                        "track_id": tid,
+                        "vlm": vlm_out,
                     }
                 )
             except Exception:
@@ -1557,13 +1422,15 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
             {
                 "type": "session_ready",
                 "session_id": session_id,
-                "zone": default_zone.value,
-                "simulated_time": simulated_time or None,
-                "simulated_telemetry_label": "SIMULATED TELEMETRY — NOT REAL FLIGHT DATA",
+                "video_id": video_id,
+                "location": loc_val,
+                "altitude": alt_val,
+                "start_time": start_hhmm,
+                "simulated_telemetry_label": sim_label,
             }
         )
 
-        seq = 0
+        client_stopped = False
         try:
             while True:
                 msg = await websocket.receive()
@@ -1573,33 +1440,42 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                 if raw_bytes is None and msg.get("text"):
                     parsed = json.loads(msg["text"])
                     if parsed.get("type") == "stop":
+                        client_stopped = True
                         break
                     b64 = parsed.get("image_b64", "")
                     if "," in b64:
                         b64 = b64.split(",", 1)[1]
                     if b64:
                         raw_bytes = base64.b64decode(b64)
-                    if parsed.get("seq") is not None:
-                        seq = int(parsed["seq"])
-                    else:
-                        seq += 1
-                else:
-                    seq += 1
 
                 if not raw_bytes:
                     continue
 
-                payload, vlm_jobs = await asyncio.to_thread(_process_jpeg, raw_bytes, seq)
+                payload, vlm_jobs = await asyncio.to_thread(_process_jpeg, raw_bytes)
                 await websocket.send_json(payload)
-                for eid, jpg, classes in vlm_jobs:
-                    loop.create_task(_run_vlm_key_event(eid, payload["frame_id"], jpg, classes))
+                for tid, otype, crops, mov in vlm_jobs:
+                    loop.create_task(_run_bg_vlm(tid, otype, crops, mov))
         except WebSocketDisconnect:
             pass
         finally:
-            try:
-                tmp_dir.cleanup()
-            except Exception:
-                pass
+            if proc.processed_frames > 0:
+                final_result = await asyncio.to_thread(proc.finalize, run_vlm=False)
+                upload_runs_dir.mkdir(parents=True, exist_ok=True)
+                (upload_runs_dir / f"{session_id}.json").write_text(
+                    json.dumps(final_result, indent=2), encoding="utf-8"
+                )
+                if client_stopped:
+                    try:
+                        await websocket.send_json(
+                            {
+                                "type": "session_saved",
+                                "run_id": session_id,
+                                "video_id": video_id,
+                                "result": final_result,
+                            }
+                        )
+                    except Exception:
+                        pass
 
     # Serve built React SPA if frontend/dist exists
     if FRONTEND_DIST.is_dir():

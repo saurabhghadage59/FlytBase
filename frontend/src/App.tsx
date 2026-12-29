@@ -124,6 +124,8 @@ export default function App() {
   const [camServerMs, setCamServerMs] = useState<number>(0);
   const [camSimTimeEnabled, setCamSimTimeEnabled] = useState(false);
   const [camSimTime, setCamSimTime] = useState("00:01");
+  const [camLocation, setCamLocation] = useState("");
+  const [camAltitude, setCamAltitude] = useState("");
   const [camDetections, setCamDetections] = useState<Array<Record<string, any>>>([]);
   const [camTelemetryLabel, setCamTelemetryLabel] = useState<string>("SIMULATED TELEMETRY — NOT REAL FLIGHT DATA");
   const [camAlertSaved, setCamAlertSaved] = useState<boolean>(false);
@@ -207,11 +209,18 @@ export default function App() {
       camLoopTimerRef.current = null;
     }
     if (camWsRef.current) {
-      try {
-        camWsRef.current.send(JSON.stringify({ type: "stop" }));
-        camWsRef.current.close();
-      } catch {}
+      const wsToClose = camWsRef.current;
       camWsRef.current = null;
+      try {
+        if (wsToClose.readyState === WebSocket.OPEN) {
+          wsToClose.send(JSON.stringify({ type: "stop" }));
+          window.setTimeout(() => {
+            try { wsToClose.close(); } catch {}
+          }, 4000);
+        } else {
+          wsToClose.close();
+        }
+      } catch {}
     }
     if (camStreamRef.current) {
       camStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -331,6 +340,9 @@ export default function App() {
     setInputMode("camera");
     setCamError(null);
     setError(null);
+    setRealResult(null);
+    setFtsResults(null);
+    setModalFrameId(null);
     setCamDetections([]);
     setObservations([]);
     setAlerts([]);
@@ -370,7 +382,9 @@ export default function App() {
       setCameras(devs.filter((d) => d.kind === "videoinput"));
 
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const params = new URLSearchParams({ zone });
+      const params = new URLSearchParams();
+      if (camLocation.trim()) params.set("location", camLocation.trim());
+      if (camAltitude.trim()) params.set("altitude", camAltitude.trim());
       if (camSimTimeEnabled && camSimTime.trim()) params.set("simulated_time", camSimTime.trim());
       const wsUrl = `${proto}//${window.location.host}/api/ws/live-camera?${params.toString()}`;
       const ws = new WebSocket(wsUrl);
@@ -413,23 +427,34 @@ export default function App() {
               return [{ frame_id: msg.frame_id, url: msg.saved_evidence_url }, ...prev].slice(0, 24);
             });
           }
-          if (msg.observations?.length) {
-            setObservations((prev) => [...msg.observations, ...prev].slice(0, 120));
+          if (msg.activity_log?.length) {
+            setObservations(
+              msg.activity_log.map((r: any) => ({
+                observation_id: `TRK-${r.track_id}`,
+                frame_id: r.best_frame || msg.frame_id,
+                timestamp: r.last_seen || msg.time,
+                object_category: r.type,
+                activity: r.activity,
+                zone: r.location || "unknown",
+                description: `#${r.track_id} ${r.type} (${r.activity}, ${r.duration}s)`,
+                telemetry_status: msg.simulated_telemetry_label || "SIMULATED",
+              }))
+            );
           }
           if (msg.alerts) {
             setAlerts(msg.alerts);
-            if (msg.alerts.length && !selectedAlert) {
+            if (msg.alerts.length) {
               const a0 = msg.alerts[0];
               setSelectedAlert({
                 ...a0,
-                band: a0.band || msg.latest_band || "ELEVATED",
-                object_category: a0.object_category || null,
-                activity_summary: a0.activity_summary || msg.latest_activity || "",
-                first_seen: a0.first_seen || msg.timestamp,
-                last_seen: a0.last_seen || msg.timestamp,
-                evidence_frame_ids: a0.evidence_frame_ids || [msg.frame_id],
-                sps_terms: a0.sps_terms || [],
-                ecs_terms: a0.ecs_terms || [],
+                band: a0.severity ? String(a0.severity).toUpperCase() : msg.latest_band || "LOW",
+                object_category: a0.object_class || null,
+                activity_summary: a0.reason || msg.latest_activity || "",
+                first_seen: a0.first_seen || msg.time,
+                last_seen: a0.last_seen || msg.time,
+                evidence_frame_ids: a0.frame_ids || [msg.frame_id],
+                sps_terms: a0.sps_terms || {},
+                ecs_terms: a0.ecs_terms || {},
                 thresholds: {},
                 merge_history: [],
                 operator_actions: [],
@@ -444,8 +469,15 @@ export default function App() {
             const delay = Math.max(0, 200 - rtt);
             camLoopTimerRef.current = window.setTimeout(sendNextCameraFrame, delay);
           }
-        } else if (msg.type === "vlm_update" && msg.frame_id && msg.vlm) {
-          setVlmNotes((prev) => ({ ...prev, [msg.frame_id]: msg.vlm }));
+        } else if (msg.type === "vlm_update" && msg.track_id && msg.vlm) {
+          setVlmNotes((prev) => ({ ...prev, [String(msg.track_id)]: msg.vlm }));
+        } else if (msg.type === "session_saved" && msg.result) {
+          setRealResult(msg.result);
+          setRealPreviewUrl(null);
+          setFtsResults(null);
+          setModalFrameId(null);
+          setMainTab("upload_real");
+          try { ws.close(); } catch {}
         }
       };
 
@@ -981,11 +1013,20 @@ export default function App() {
                   ))
                 )}
               </select>
-              <select value={zone} onChange={(e) => setZone(e.target.value)} className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]">
-                {["main_gate", "parking", "warehouse", "restricted_gate", "perimeter", "control_room_exterior"].map((z) => (
-                  <option key={z} value={z}>{z}</option>
-                ))}
-              </select>
+              <input
+                type="text"
+                value={camLocation}
+                onChange={(e) => setCamLocation(e.target.value)}
+                placeholder="Location (sim)"
+                className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px] w-28"
+              />
+              <input
+                type="text"
+                value={camAltitude}
+                onChange={(e) => setCamAltitude(e.target.value)}
+                placeholder="Altitude (sim)"
+                className="bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px] w-24"
+              />
               <label className="flex items-center gap-1 bg-[#0E1729] border border-slate-700/80 rounded px-2 py-1 text-[11px]">
                 <input
                   type="checkbox"

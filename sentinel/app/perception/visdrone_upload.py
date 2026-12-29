@@ -685,6 +685,753 @@ def _deduplicate_key_moment_alerts(
     return list(grouped.values())
 
 
+_VISDRONE_MODEL_CACHE: dict[str, Any] = {}
+
+
+def _get_visdrone_model(model_file: Path) -> Any:
+    """Load and cache the VisDrone YOLO model by resolved path."""
+    key = str(model_file.resolve())
+    if key not in _VISDRONE_MODEL_CACHE:
+        from ultralytics import YOLO
+
+        _VISDRONE_MODEL_CACHE[key] = YOLO(str(model_file))
+    return _VISDRONE_MODEL_CACHE[key]
+
+
+class VideoStreamProcessor:
+    """Shared frame-by-frame processor for both uploaded video and live camera streams."""
+
+    def __init__(
+        self,
+        *,
+        run_id: str,
+        video_id: str,
+        video_name: str,
+        location: str | None = None,
+        start_time_hhmm: str | None = None,
+        altitude: str | None = None,
+        effective_fps: float = 5.0,
+        width: int = 640,
+        height: int = 480,
+        output_dir: Path | None = None,
+        config: UploadScoringConfig | None = None,
+        use_tiling: bool = True,
+        tracker_type: str = "botsort",
+        compensate_camera_motion: bool = True,
+        source_mode: str = "upload",
+    ) -> None:
+        from ultralytics.trackers.bot_sort import BOTSORT
+        from ultralytics.trackers.byte_tracker import BYTETracker
+
+        self.run_id = run_id
+        self.resolved_video_id = video_id
+        self.video_name = video_name
+        self.cfg = config or load_upload_scoring_config()
+        self.alert_cfg_v2 = load_upload_alert_config()
+        self.clean_location = location.strip() if location and location.strip() else "unknown"
+        self.clean_start_time = _validate_hhmm(start_time_hhmm)
+        self.clean_altitude = altitude.strip() if altitude and altitude.strip() else "unknown"
+        supplied_tel_cnt = sum(
+            1
+            for val in (
+                self.clean_start_time,
+                location.strip() if location else "",
+                altitude.strip() if altitude else "",
+            )
+            if val
+        )
+        self.tel_share_v2 = supplied_tel_cnt / 3.0
+        self.effective_fps = max(0.5, float(effective_fps))
+        self.width = int(width)
+        self.height = int(height)
+        self.use_tiling = bool(use_tiling)
+        self.tracker_type = tracker_type
+        self.compensate_camera_motion = bool(compensate_camera_motion)
+        self.source_mode = source_mode
+
+        model_file = Path(self.cfg.model_path)
+        if not model_file.is_absolute():
+            model_file = PROJECT_ROOT / model_file
+        if not model_file.is_file():
+            raise FileNotFoundError(f"VisDrone model weights not found: {model_file}")
+        self.model = _get_visdrone_model(model_file)
+        self.model_classes = dict(self.model.names)
+
+        self.out_root = output_dir or (PROJECT_ROOT / "data" / "videos" / "annotated" / run_id)
+        self.out_root.mkdir(parents=True, exist_ok=True)
+        self.annotated_video_path = self.out_root / f"{run_id}_annotated.mp4"
+
+        tracker_args = SimpleNamespace(
+            track_high_thresh=0.25,
+            track_low_thresh=0.10,
+            new_track_thresh=0.25,
+            track_buffer=max(10, int(round(self.effective_fps * 3))),
+            match_thresh=0.80,
+            fuse_score=True,
+            frame_rate=max(1, int(round(self.effective_fps))),
+            gmc_method="sparseOptFlow",
+            proximity_thresh=0.5,
+            appearance_thresh=0.25,
+            with_reid=False,
+        )
+        self.tracker = (
+            BOTSORT(tracker_args)
+            if tracker_type.lower() == "botsort"
+            else BYTETracker(tracker_args)
+        )
+
+        self.tracks: dict[str, _TrackAccumulator] = {}
+        self.class_detection_counts: Counter[str] = Counter()
+        self.total_detections = 0
+        self.boxes_before_nms = 0
+        self.boxes_after_nms = 0
+        self.processed_frames = 0
+        self.best_vlm_frame: np.ndarray | None = None
+        self.best_vlm_items: list[dict[str, Any]] = []
+        self.annotated_history: list[dict[str, Any]] = []
+        self.peak_history_idx = 0
+        self.peak_obj_count = 0
+        self.prev_gray: np.ndarray | None = None
+        self.cam_dx_total = 0.0
+        self.cam_dy_total = 0.0
+        self.vlm_overrides: dict[str, dict[str, Any]] = {}
+        self.live_gemini_calls = 0
+        self.live_gemini_cache_hits = 0
+
+    def _build_activity_records(
+        self,
+        tracks_map: dict[str, _TrackAccumulator],
+        *,
+        save_snapshots: bool,
+    ) -> list[dict[str, Any]]:
+        snap_dir = self.out_root / "snapshots"
+        if save_snapshots:
+            snap_dir.mkdir(parents=True, exist_ok=True)
+        records: list[dict[str, Any]] = []
+        for tid_key, acc in sorted(tracks_map.items(), key=lambda kv: (kv[1].first_sec, kv[0])):
+            obj_type = acc.class_votes.most_common(1)[0][0]
+            duration_s = round(max(0.0, acc.last_sec - acc.first_sec), 2)
+            visits = 1 + sum(
+                1
+                for i in range(1, len(acc.seen_secs))
+                if (acc.seen_secs[i] - acc.seen_secs[i - 1]) >= self.cfg.repeat_gap_seconds
+            )
+            mov_positions = (
+                acc.compensated_positions
+                if (self.compensate_camera_motion and acc.compensated_positions)
+                else acc.positions
+            )
+            speed_px_s, movement_lbl, is_wandering = classify_track_movement(mov_positions)
+            mean_conf = round(sum(acc.confs) / len(acc.confs), 3) if acc.confs else 0.0
+            max_h = max(acc.box_heights) if acc.box_heights else 0.0
+            mean_h = round(sum(acc.box_heights) / len(acc.box_heights), 1) if acc.box_heights else 0.0
+            total_votes = max(1, sum(acc.class_votes.values()))
+            maj_share = round(acc.class_votes.most_common(1)[0][1] / total_votes, 3)
+
+            snap_path = snap_dir / f"track_{tid_key}.jpg"
+            if save_snapshots and acc.best_frame_bgr is not None:
+                cv2.imwrite(str(snap_path), acc.best_frame_bgr)
+
+            ov = self.vlm_overrides.get(tid_key, {})
+            vlm_act = ov.get("activity", "unclear")
+            act_str = (
+                f"{movement_lbl} ({vlm_act})"
+                if vlm_act and vlm_act != "unclear"
+                else movement_lbl
+            )
+            records.append(
+                {
+                    "video_id": self.resolved_video_id,
+                    "track_id": tid_key,
+                    "type": obj_type,
+                    "colour": ov.get("colour", "unclear"),
+                    "activity": act_str,
+                    "movement": movement_lbl,
+                    "is_wandering": is_wandering,
+                    "speed_px_s": speed_px_s,
+                    "description": ov.get("description", "unclear"),
+                    "first_seen": _fmt_rel_seconds(acc.first_sec),
+                    "last_seen": _fmt_rel_seconds(acc.last_sec),
+                    "first_seen_seconds": round(acc.first_sec, 2),
+                    "last_seen_seconds": round(acc.last_sec, 2),
+                    "duration": duration_s,
+                    "visits": visits,
+                    "nearby": sorted(acc.nearby_map.values()),
+                    "nearby_track_ids": sorted(acc.nearby_map.keys()),
+                    "location": self.clean_location,
+                    "altitude": self.clean_altitude,
+                    "start_time": self.clean_start_time or "unknown",
+                    "mean_confidence": mean_conf,
+                    "majority_class_share": maj_share,
+                    "mean_box_height": mean_h,
+                    "max_box_height": round(max_h, 1),
+                    "frame_count": len(acc.frame_ids),
+                    "frame_ids": list(acc.frame_ids),
+                    "score_history": acc.score_history,
+                    "vlm_activity": vlm_act,
+                    "best_frame": acc.best_frame_id,
+                    "best_frame_path": str(snap_path) if snap_path.is_file() else None,
+                    "best_frame_url": f"/api/upload-runs/{self.run_id}/track-snapshot/{tid_key}"
+                    if snap_path.is_file()
+                    else None,
+                    "vlm_status": ov.get("vlm_status", "skipped"),
+                }
+            )
+        return records
+
+    def apply_vlm_result(self, track_id: str, vlm_out: dict[str, Any]) -> None:
+        self.vlm_overrides[str(track_id)] = vlm_out
+        if vlm_out.get("api_called"):
+            self.live_gemini_calls += 1
+        if vlm_out.get("cache_hit"):
+            self.live_gemini_cache_hits += 1
+
+    def process_frame(
+        self,
+        frame_bgr: np.ndarray,
+        rel_sec: float,
+        *,
+        evaluate_live: bool = False,
+    ) -> dict[str, Any]:
+        """Process one (frame, timestamp) through detection, tracking, camera motion, and scoring."""
+        fh, fw = frame_bgr.shape[:2]
+        if fw != self.width or fh != self.height:
+            self.width, self.height = fw, fh
+
+        self.processed_frames += 1
+        frame_id = f"F{self.processed_frames:04d}"
+
+        if self.compensate_camera_motion:
+            cur_gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+            dx_cam, dy_cam = _estimate_camera_shift(self.prev_gray, cur_gray)
+            self.cam_dx_total += dx_cam
+            self.cam_dy_total += dy_cam
+            self.prev_gray = cur_gray
+
+        det_batch, raw_cnt, nms_cnt = detect_frame_tiled_with_stats(
+            self.model, frame_bgr, self.cfg, use_tiling=self.use_tiling
+        )
+        self.boxes_before_nms += raw_cnt
+        self.boxes_after_nms += nms_cnt
+        tracked_rows = self.tracker.update(det_batch, frame_bgr)
+        annotated = frame_bgr.copy()
+        frame_items: list[dict[str, Any]] = []
+        live_dets: list[dict[str, Any]] = []
+
+        for row in tracked_rows:
+            x1, y1, x2, y2, tid_f, score_f, cls_f = [float(v) for v in row[:7]]
+            mapped = ID_TO_CANONICAL.get(int(cls_f))
+            if mapped is None:
+                continue
+            tid_key = str(int(tid_f))
+            conf_val = float(score_f)
+
+            self.total_detections += 1
+            self.class_detection_counts[mapped] += 1
+
+            acc = self.tracks.get(tid_key)
+            if acc is None:
+                acc = _TrackAccumulator(
+                    track_key=tid_key,
+                    first_sec=rel_sec,
+                    last_sec=rel_sec,
+                    first_frame_id=frame_id,
+                    last_frame_id=frame_id,
+                )
+                self.tracks[tid_key] = acc
+            acc.class_votes[mapped] += 1
+            acc.last_sec = rel_sec
+            acc.last_frame_id = frame_id
+            if not acc.frame_ids or acc.frame_ids[-1] != frame_id:
+                acc.frame_ids.append(frame_id)
+            acc.seen_secs.append(rel_sec)
+            cx_raw, cy_raw = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+            acc.positions.append((rel_sec, cx_raw, cy_raw))
+            acc.compensated_positions.append(
+                (rel_sec, cx_raw - self.cam_dx_total, cy_raw - self.cam_dy_total)
+            )
+            acc.confs.append(conf_val)
+            acc.box_heights.append(max(0.0, y2 - y1))
+            acc.max_conf = max(acc.max_conf, conf_val)
+
+            cur_dur = max(0.0, acc.last_sec - acc.first_sec)
+            _, cur_mov, cur_wand = classify_track_movement(
+                acc.compensated_positions if self.compensate_camera_motion else acc.positions
+            )
+            if acc.last_movement_label and cur_mov != acc.last_movement_label:
+                acc.activity_change_frame_ids.add(frame_id)
+            acc.last_movement_label = cur_mov
+
+            f_sps, _ = compute_sps(
+                duration_s=cur_dur,
+                location=self.clean_location,
+                time_hhmm=self.clean_start_time,
+                visits=1,
+                is_running_or_wandering=(cur_mov in {"running", "wandering"} or cur_wand),
+                cfg=self.alert_cfg_v2,
+            )
+            maj_cnt = acc.class_votes.most_common(1)[0][1]
+            f_ecs, _ = compute_ecs(
+                mean_conf=sum(acc.confs) / len(acc.confs),
+                majority_class_share=maj_cnt / max(1, sum(acc.class_votes.values())),
+                telemetry_share=self.tel_share_v2,
+                mean_box_height_px=sum(acc.box_heights) / len(acc.box_heights),
+                cfg=self.alert_cfg_v2,
+            )
+            acc.score_history.append(
+                {"frame_id": frame_id, "time": _fmt_rel_seconds(rel_sec), "sps": f_sps, "ecs": f_ecs}
+            )
+
+            if len(acc.crops) < 4:
+                pad = 10
+                cx1 = max(0, int(x1) - pad)
+                cy1 = max(0, int(y1) - pad)
+                cx2 = min(self.width, int(x2) + pad)
+                cy2 = min(self.height, int(y2) + pad)
+                crop_bgr = frame_bgr[cy1:cy2, cx1:cx2]
+                if crop_bgr.size > 0:
+                    acc.crops.append(crop_bgr.copy())
+
+            bbox_r = [round(x1, 1), round(y1, 1), round(x2, 1), round(y2, 1)]
+            frame_items.append(
+                {
+                    "track_id": tid_key,
+                    "object_class": mapped,
+                    "bbox": bbox_r,
+                    "confidence": round(conf_val, 3),
+                }
+            )
+            live_dets.append(
+                {
+                    "track_id": tid_key,
+                    "class_name": mapped,
+                    "confidence": round(conf_val, 3),
+                    "bbox": bbox_r,
+                    "movement": cur_mov,
+                    "duration": round(cur_dur, 2),
+                    "sps": f_sps,
+                    "ecs": f_ecs,
+                }
+            )
+
+            color = (46, 204, 113) if mapped == "person" else (255, 191, 0)
+            ix1, iy1, ix2, iy2 = int(x1), int(y1), int(x2), int(y2)
+            cv2.rectangle(annotated, (ix1, iy1), (ix2, iy2), color, 2)
+            lbl = f"{mapped} #{tid_key} {int(conf_val * 100)}%"
+            cv2.putText(
+                annotated,
+                lbl,
+                (ix1, max(20, iy1 - 6)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.55,
+                color,
+                2,
+            )
+
+        for i, it_a in enumerate(frame_items):
+            tid_a = it_a["track_id"]
+            ax1, ay1, ax2, ay2 = it_a["bbox"]
+            acx, acy = (ax1 + ax2) / 2.0, (ay1 + ay2) / 2.0
+            acc_a = self.tracks[tid_a]
+            cur_conf = acc_a.confs[-1] if acc_a.confs else 0.0
+            if cur_conf > acc_a.best_conf:
+                acc_a.best_conf = cur_conf
+                acc_a.best_frame_id = frame_id
+                acc_a.best_frame_bgr = annotated.copy()
+            for j, it_b in enumerate(frame_items):
+                if i == j:
+                    continue
+                bx1, by1, bx2, by2 = it_b["bbox"]
+                bcx, bcy = (bx1 + bx2) / 2.0, (by1 + by2) / 2.0
+                if float(np.hypot(acx - bcx, acy - bcy)) <= 180.0:
+                    acc_a.nearby_map[it_b["track_id"]] = f"{it_b['object_class']} #{it_b['track_id']}"
+
+        if len(frame_items) > len(self.best_vlm_items):
+            self.best_vlm_items = frame_items
+            self.best_vlm_frame = frame_bgr.copy()
+
+        cv2.putText(
+            annotated,
+            f"{frame_id} | {_fmt_rel_seconds(rel_sec)} | loc: {self.clean_location}",
+            (12, 26),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.65,
+            (245, 245, 245),
+            2,
+        )
+        frame_time_lbl = (
+            _add_hhmm(self.clean_start_time, rel_sec)
+            if self.clean_start_time is not None
+            else _fmt_rel_seconds(rel_sec)
+        )
+        self.annotated_history.append(
+            {
+                "frame_id": frame_id,
+                "time": frame_time_lbl,
+                "time_seconds": round(rel_sec, 2),
+                "annotated_bgr": annotated.copy(),
+                "obj_count": len(frame_items),
+                "items": frame_items,
+            }
+        )
+        if len(frame_items) > self.peak_obj_count:
+            self.peak_obj_count = len(frame_items)
+            self.peak_history_idx = len(self.annotated_history) - 1
+
+        out: dict[str, Any] = {
+            "frame_id": frame_id,
+            "time": frame_time_lbl,
+            "time_seconds": round(rel_sec, 2),
+            "annotated_bgr": annotated,
+            "detections": live_dets,
+            "frame_items": frame_items,
+        }
+        if evaluate_live:
+            live_tracks = self._build_activity_records(self.tracks, save_snapshots=False)
+            live_eval = evaluate_upload_alerts(
+                self.resolved_video_id, live_tracks, cfg=self.alert_cfg_v2
+            )
+            out["activity_log"] = live_tracks
+            out["alerts"] = live_eval["alerts"]
+            out["decision_report"] = live_eval["decision_report"]
+        return out
+
+    def finalize(self, *, run_vlm: bool = True) -> dict[str, Any]:
+        """Finalize tracks, run VLM (if enabled), evaluate Rules A-E, save important frames, and index FTS5."""
+        tracks_before_merge = len(self.tracks)
+        tracks, track_merges = merge_broken_tracks(
+            self.tracks,
+            max_gap_seconds=self.cfg.broken_track_max_gap_seconds,
+            max_distance_px=self.cfg.broken_track_max_distance_px,
+        )
+        tracks_after_merge = len(tracks)
+
+        tracks = {
+            tid: acc
+            for tid, acc in tracks.items()
+            if (acc.last_sec - acc.first_sec) >= self.cfg.min_track_duration_seconds
+        }
+        tracks_after_min_duration = len(tracks)
+
+        vlm_analysis = (
+            describe_tracked_objects_vlm(self.best_vlm_frame, self.best_vlm_items)
+            if (run_vlm and self.best_vlm_frame is not None and self.best_vlm_items)
+            else {
+                "status": "skipped",
+                "model": os.getenv("SENTINEL_VLM_MODEL", "gemini-3.5-flash-lite"),
+                "people": [],
+                "vehicles": [],
+                "relations": [],
+                "error": None,
+            }
+        )
+
+        key_frames_4: list[dict[str, Any]] = []
+        if self.annotated_history and self.peak_obj_count > 0:
+            start_i = max(0, min(len(self.annotated_history) - 4, self.peak_history_idx - 1))
+            key_frames_4 = self.annotated_history[start_i : start_i + 4]
+
+        key_moment_vlm = (
+            analyze_key_moment_4frames(key_frames_4)
+            if (run_vlm and key_frames_4)
+            else {
+                "status": "skipped",
+                "model": os.getenv("SENTINEL_VLM_MODEL", "gemini-3.5-flash-lite"),
+                "frames": [kf["frame_id"] for kf in key_frames_4],
+                "observations": [],
+                "log_sentences": [],
+                "error": None,
+            }
+        )
+
+        track_logs: list[dict[str, Any]] = []
+        legacy_alerts: list[dict[str, Any]] = []
+        unique_class_counts: Counter[str] = Counter()
+        night_active = (
+            _is_night_hhmm(self.clean_start_time, self.cfg.night_start_hour, self.cfg.night_end_hour)
+            if self.clean_start_time is not None
+            else False
+        )
+
+        for tid_key, acc in sorted(tracks.items(), key=lambda kv: (kv[1].first_sec, kv[0])):
+            obj_class = acc.class_votes.most_common(1)[0][0]
+            unique_class_counts[obj_class] += 1
+            dwell_sec = round(max(0.0, acc.last_sec - acc.first_sec), 2)
+            repeat_visit = any(
+                (acc.seen_secs[i] - acc.seen_secs[i - 1]) >= self.cfg.repeat_gap_seconds
+                for i in range(1, len(acc.seen_secs))
+            )
+            zone_pts = 0
+            night_pts = self.cfg.night_points if night_active else 0
+            long_stay_pts = self.cfg.long_stay_points if dwell_sec >= self.cfg.long_stay_min_seconds else 0
+            repeat_pts = self.cfg.repeat_visit_points if repeat_visit else 0
+            total_score = min(100, zone_pts + night_pts + long_stay_pts + repeat_pts)
+            reasons: list[str] = []
+            if night_pts:
+                reasons.append(f"night activity ({self.clean_start_time}) (+{night_pts})")
+            if long_stay_pts:
+                reasons.append(f"long stay {dwell_sec:.1f}s >= {self.cfg.long_stay_min_seconds:.0f}s (+{long_stay_pts})")
+            if repeat_pts:
+                reasons.append(f"repeat visit (+{repeat_pts})")
+            if not reasons:
+                reasons.append("routine track")
+
+            first_seen_str = _add_hhmm(self.clean_start_time, acc.first_sec) if self.clean_start_time else _fmt_rel_seconds(acc.first_sec)
+            last_seen_str = _add_hhmm(self.clean_start_time, acc.last_sec) if self.clean_start_time else _fmt_rel_seconds(acc.last_sec)
+            track_entry = {
+                "video_id": self.resolved_video_id,
+                "track_id": tid_key,
+                "object_class": obj_class,
+                "location": self.clean_location,
+                "first_seen_time": first_seen_str,
+                "last_seen_time": last_seen_str,
+                "first_seen_seconds": round(acc.first_sec, 2),
+                "last_seen_seconds": round(acc.last_sec, 2),
+                "dwell_seconds": dwell_sec,
+                "first_frame_id": acc.first_frame_id,
+                "last_frame_id": acc.last_frame_id,
+                "frame_count": len(acc.frame_ids),
+                "max_confidence": round(acc.max_conf, 3),
+                "score": total_score,
+                "score_parts": {
+                    "restricted_zone": zone_pts,
+                    "night": night_pts,
+                    "long_stay": long_stay_pts,
+                    "repeat_visit": repeat_pts,
+                },
+                "reasons": reasons,
+                "alert_triggered": total_score >= self.cfg.alert_threshold,
+            }
+            track_logs.append(track_entry)
+            if total_score >= self.cfg.alert_threshold:
+                legacy_alerts.append(
+                    {
+                        "alert_id": f"ALT-{self.run_id}-T{tid_key}",
+                        "track_id": tid_key,
+                        "object_class": obj_class,
+                        "location": self.clean_location,
+                        "score": total_score,
+                        "threshold": self.cfg.alert_threshold,
+                        "score_parts": track_entry["score_parts"],
+                        "first_seen_time": first_seen_str,
+                        "last_seen_time": last_seen_str,
+                        "first_frame_id": acc.first_frame_id,
+                        "last_frame_id": acc.last_frame_id,
+                        "reason": "; ".join(reasons),
+                    }
+                )
+
+        prelim_activity = self._build_activity_records(tracks, save_snapshots=True)
+
+        gemini_calls = self.live_gemini_calls
+        gemini_cache_hits = self.live_gemini_cache_hits
+        if run_vlm and prelim_activity:
+            selected_ids = set(select_important_tracks_for_vlm(prelim_activity, max_tracks=20))
+            for rec in prelim_activity:
+                if rec["track_id"] not in selected_ids or rec["track_id"] in self.vlm_overrides:
+                    continue
+                acc = tracks[rec["track_id"]]
+                vlm_out = describe_track_crops_vlm(
+                    rec["track_id"],
+                    rec["type"],
+                    acc.crops,
+                    video_id=self.resolved_video_id,
+                    movement_activity=rec["movement"],
+                )
+                if vlm_out.get("api_called"):
+                    gemini_calls += 1
+                if vlm_out.get("cache_hit"):
+                    gemini_cache_hits += 1
+                rec["colour"] = vlm_out["colour"]
+                rec["description"] = vlm_out["description"]
+                rec["vlm_status"] = vlm_out["vlm_status"]
+                rec["vlm_activity"] = vlm_out["activity"]
+                if vlm_out["activity"] != "unclear":
+                    rec["activity"] = f"{rec['movement']} ({vlm_out['activity']})"
+                if "429" in vlm_out.get("description", "") or vlm_out["vlm_status"] == "rate_limited":
+                    break
+
+        if vlm_analysis.get("status") in {"ok", "error"}:
+            gemini_calls += 1
+        if key_moment_vlm.get("status") in {"ok", "rejected"}:
+            gemini_calls += 1
+
+        act_by_tid = {str(r["track_id"]): r for r in prelim_activity}
+        eval_v2 = evaluate_upload_alerts(self.resolved_video_id, prelim_activity, cfg=self.alert_cfg_v2)
+        alerts = eval_v2["alerts"]
+        weak_evidence_logs = eval_v2["weak_evidence_logs"]
+        decision_report = eval_v2["decision_report"]
+        for a in alerts:
+            tid0 = str((a.get("track_ids") or [""])[0])
+            rec0 = act_by_tid.get(tid0)
+            a["snapshot_url"] = a.get("best_snapshot")
+            a["time_seconds"] = 0.0
+            if rec0:
+                try:
+                    mm, ss = str(rec0["first_seen"]).split(":")
+                    a["time_seconds"] = round(int(mm) * 60 + float(ss), 2)
+                except Exception:
+                    a["time_seconds"] = 0.0
+
+        fidx_dir = self.out_root / "frame_index"
+        fidx_dir.mkdir(parents=True, exist_ok=True)
+        first_appearance_fids: dict[str, list[str]] = {}
+        exit_fids: dict[str, list[str]] = {}
+        activity_change_fids: dict[str, list[str]] = {}
+        for tid_k, acc in tracks.items():
+            if acc.first_frame_id:
+                first_appearance_fids.setdefault(acc.first_frame_id, []).append(tid_k)
+            if acc.last_frame_id:
+                exit_fids.setdefault(acc.last_frame_id, []).append(tid_k)
+            for cfid in acc.activity_change_frame_ids:
+                activity_change_fids.setdefault(cfid, []).append(tid_k)
+        best_frame_ids = {r["best_frame"]: r["track_id"] for r in prelim_activity if r.get("best_frame")}
+        rule_passed_fids: set[str] = set()
+        for al in alerts:
+            for afid in al.get("frame_ids") or []:
+                rule_passed_fids.add(str(afid))
+        km_frame_ids = set(key_moment_vlm.get("frames", []))
+
+        frame_index: list[dict[str, Any]] = []
+        last_img_saved_sec = -999.0
+        images_saved_count = 0
+        reason_counts: Counter[str] = Counter()
+        for pos, hitem in enumerate(self.annotated_history):
+            fid = hitem["frame_id"]
+            tsec = float(hitem["time_seconds"])
+            objs = []
+            for it in hitem["items"]:
+                rec = act_by_tid.get(str(it["track_id"]))
+                objs.append(
+                    {
+                        "track_id": str(it["track_id"]),
+                        "type": it["object_class"],
+                        "colour": rec["colour"] if rec else "unclear",
+                        "activity": rec["activity"] if rec else "unknown",
+                        "duration": rec["duration"] if rec else 0.0,
+                        "description": rec["description"] if rec else "unclear",
+                        "bbox": it.get("bbox"),
+                        "confidence": it.get("confidence"),
+                    }
+                )
+            reasons_saved: list[str] = []
+            if pos == 0 or (tsec - last_img_saved_sec) >= 2.0:
+                reasons_saved.append("2s periodic interval")
+            if fid in first_appearance_fids:
+                reasons_saved.append(f"First appearance (#{', #'.join(first_appearance_fids[fid][:3])})")
+            if fid in best_frame_ids:
+                reasons_saved.append(f"Clearest view (Track #{best_frame_ids[fid]})")
+            if fid in activity_change_fids:
+                reasons_saved.append(f"Activity change (#{', #'.join(activity_change_fids[fid][:3])})")
+            if fid in rule_passed_fids:
+                reasons_saved.append("Rule passed")
+            if fid in exit_fids:
+                reasons_saved.append(f"Exit (#{', #'.join(exit_fids[fid][:3])})")
+            if pos == self.peak_history_idx and hitem["obj_count"] > 0:
+                reasons_saved.append("Peak object count")
+            if fid in km_frame_ids:
+                reasons_saved.append("Key-moment sequence")
+
+            should_save_image = bool(reasons_saved)
+            if should_save_image:
+                thumb_p = fidx_dir / f"{fid}.jpg"
+                cv2.imwrite(str(thumb_p), hitem["annotated_bgr"])
+                last_img_saved_sec = tsec
+                images_saved_count += 1
+                for r_lbl in reasons_saved:
+                    reason_counts[r_lbl.split(" (")[0]] += 1
+                thumb_path_str = str(thumb_p)
+                thumb_url_str = f"/api/upload-runs/{self.run_id}/frame-thumb/{fid}"
+            else:
+                reasons_saved.append("Sampled frame detections")
+                thumb_path_str = ""
+                thumb_url_str = ""
+
+            frame_index.append(
+                {
+                    "video_id": self.resolved_video_id,
+                    "frame_id": fid,
+                    "time": hitem["time"],
+                    "time_seconds": tsec,
+                    "frame_width": self.width,
+                    "frame_height": self.height,
+                    "objects": objs,
+                    "object_count": len(objs),
+                    "why_saved": "; ".join(reasons_saved),
+                    "image_saved": should_save_image,
+                    "important": should_save_image,
+                    "thumbnail_path": thumb_path_str,
+                    "thumbnail_url": thumb_url_str,
+                }
+            )
+
+        index_video_frames_fts(
+            self.resolved_video_id, self.run_id, frame_index, prelim_activity
+        )
+
+        cls_summary = (
+            ", ".join(f"{cnt} {cls}" for cls, cnt in unique_class_counts.most_common())
+            or "0 tracked objects"
+        )
+        summary = (
+            f"Processed {self.processed_frames} frames (~{self.effective_fps:.1f} FPS) from {self.video_name} "
+            f"at location '{self.clean_location}' (start time: {self.clean_start_time or 'unknown'}): "
+            f"tracked {len(track_logs)} unique object(s) ({cls_summary}), "
+            f"{self.total_detections} total detections, and raised {len(alerts)} alert(s)."
+        )
+
+        return {
+            "run_id": self.run_id,
+            "video_id": self.resolved_video_id,
+            "video_name": self.video_name,
+            "source_mode": self.source_mode,
+            "model": f"{self.cfg.model_repo} (best.pt, imgsz={self.cfg.imgsz}, person_conf={self.cfg.person_conf}, vehicle_conf={self.cfg.vehicle_conf}, {'2x2 tiled' if self.use_tiling else 'full-frame'} + {'BoT-SORT+GMC' if self.tracker_type.lower() == 'botsort' else 'ByteTrack'})",
+            "model_classes": self.model_classes,
+            "location": self.clean_location,
+            "start_time": self.clean_start_time or "unknown",
+            "altitude": self.clean_altitude,
+            "counts": {
+                "frames_processed": self.processed_frames,
+                "frame_images_saved": images_saved_count,
+                "frame_save_reasons": dict(reason_counts),
+                "total_detections": self.total_detections,
+                "boxes_before_nms": self.boxes_before_nms,
+                "boxes_after_nms": self.boxes_after_nms,
+                "tracks_before_merge": tracks_before_merge,
+                "tracks_after_merge": tracks_after_merge,
+                "tracks_after_min_duration": tracks_after_min_duration,
+                "unique_tracks": len(track_logs),
+                "unique_tracks_by_class": dict(unique_class_counts),
+                "detections_by_class": dict(self.class_detection_counts),
+                "alerts": len(alerts),
+                "gemini_calls": gemini_calls,
+                "gemini_cache_hits": gemini_cache_hits,
+            },
+            "track_merges": track_merges,
+            "activity_log": prelim_activity,
+            "frame_index": frame_index,
+            "tracks": track_logs,
+            "alerts": alerts,
+            "weak_evidence_logs": weak_evidence_logs,
+            "decision_report": decision_report,
+            "key_moment_vlm": key_moment_vlm,
+            "key_moment_alerts": [],
+            "vlm_analysis": vlm_analysis,
+            "summary": summary,
+            "annotated_video_path": str(self.annotated_video_path) if self.annotated_video_path.is_file() else "",
+            "annotated_video_url": f"/api/upload-runs/{self.run_id}/annotated-video" if self.annotated_video_path.is_file() else "",
+            "scoring_config": {
+                "restricted_zone_points": 0,
+                "night_points": self.cfg.night_points,
+                "long_stay_points": self.cfg.long_stay_points,
+                "repeat_visit_points": self.cfg.repeat_visit_points,
+                "alert_threshold": self.cfg.alert_threshold,
+                "long_stay_min_seconds": self.cfg.long_stay_min_seconds,
+                "repeat_gap_seconds": self.cfg.repeat_gap_seconds,
+            },
+        }
+
+
 def analyze_uploaded_drone_video(
     video_path: Path | str,
     run_id: str,
@@ -702,26 +1449,7 @@ def analyze_uploaded_drone_video(
     compensate_camera_motion: bool = True,
 ) -> dict[str, Any]:
     """Run real VisDrone YOLO11m (tiled) + BoT-SORT/ByteTrack analysis on an uploaded drone video."""
-    from ultralytics import YOLO
-    from ultralytics.trackers.bot_sort import BOTSORT
-    from ultralytics.trackers.byte_tracker import BYTETracker
-
     cfg = config or load_upload_scoring_config()
-    clean_location = location.strip() if location and location.strip() else "unknown"
-    clean_start_time = _validate_hhmm(start_time_hhmm)
-    clean_altitude = altitude.strip() if altitude and altitude.strip() else "unknown"
-    alert_cfg_v2 = load_upload_alert_config()
-    supplied_tel_cnt = sum(
-        1 for val in (clean_start_time, location.strip() if location else "", altitude.strip() if altitude else "") if val
-    )
-    tel_share_v2 = supplied_tel_cnt / 3.0
-
-    model_file = Path(cfg.model_path)
-    if not model_file.is_absolute():
-        model_file = PROJECT_ROOT / model_file
-    if not model_file.is_file():
-        raise FileNotFoundError(f"VisDrone model weights not found: {model_file}")
-
     src = Path(video_path)
     if not src.is_file():
         raise ValueError(f"Unable to open uploaded video: {src.name}")
@@ -729,13 +1457,6 @@ def analyze_uploaded_drone_video(
     cap = cv2.VideoCapture(str(src))
     if not cap.isOpened():
         raise ValueError(f"Unable to open uploaded video: {src.name}")
-
-    out_root = output_dir or (PROJECT_ROOT / "data" / "videos" / "annotated" / run_id)
-    out_root.mkdir(parents=True, exist_ok=True)
-    annotated_video_path = out_root / f"{run_id}_annotated.mp4"
-
-    model = YOLO(str(model_file))
-    model_classes = dict(model.names)
 
     try:
         src_fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
@@ -748,27 +1469,27 @@ def analyze_uploaded_drone_video(
 
         step = max(1, int(round(src_fps / max(0.5, cfg.target_fps))))
         effective_fps = src_fps / step
-        tracker_args = SimpleNamespace(
-            track_high_thresh=0.25,
-            track_low_thresh=0.10,
-            new_track_thresh=0.25,
-            track_buffer=max(10, int(round(effective_fps * 3))),
-            match_thresh=0.80,
-            fuse_score=True,
-            frame_rate=max(1, int(round(effective_fps))),
-            gmc_method="sparseOptFlow",
-            proximity_thresh=0.5,
-            appearance_thresh=0.25,
-            with_reid=False,
-        )
-        tracker = (
-            BOTSORT(tracker_args)
-            if tracker_type.lower() == "botsort"
-            else BYTETracker(tracker_args)
+
+        processor = VideoStreamProcessor(
+            run_id=run_id,
+            video_id=resolved_video_id,
+            video_name=src.name,
+            location=location,
+            start_time_hhmm=start_time_hhmm,
+            altitude=altitude,
+            effective_fps=effective_fps,
+            width=width,
+            height=height,
+            output_dir=output_dir,
+            config=cfg,
+            use_tiling=True,
+            tracker_type=tracker_type,
+            compensate_camera_motion=compensate_camera_motion,
+            source_mode="upload",
         )
 
         writer = cv2.VideoWriter(
-            str(annotated_video_path),
+            str(processor.annotated_video_path),
             cv2.VideoWriter_fourcc(*"mp4v"),
             effective_fps,
             (width, height),
@@ -776,667 +1497,25 @@ def analyze_uploaded_drone_video(
         if not writer.isOpened():
             raise RuntimeError("Failed to initialize VideoWriter for annotated video.")
 
-        tracks: dict[str, _TrackAccumulator] = {}
-        class_detection_counts: Counter[str] = Counter()
-        total_detections = 0
-        boxes_before_nms = 0
-        boxes_after_nms = 0
-        processed_frames = 0
         frame_idx = 0
-        best_vlm_frame: np.ndarray | None = None
-        best_vlm_items: list[dict[str, Any]] = []
-        annotated_history: list[dict[str, Any]] = []
-        peak_history_idx = 0
-        peak_obj_count = 0
-        prev_gray: np.ndarray | None = None
-        cam_dx_total = 0.0
-        cam_dy_total = 0.0
-
         try:
             while True:
                 ok, frame = cap.read()
                 if not ok:
                     break
-
                 if frame_idx % step == 0:
-                    if max_frames is not None and processed_frames >= max_frames:
+                    if max_frames is not None and processor.processed_frames >= max_frames:
                         break
-                    processed_frames += 1
-                    frame_id = f"F{processed_frames:04d}"
                     rel_sec = frame_idx / src_fps
-
-                    if compensate_camera_motion:
-                        cur_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                        dx_cam, dy_cam = _estimate_camera_shift(prev_gray, cur_gray)
-                        cam_dx_total += dx_cam
-                        cam_dy_total += dy_cam
-                        prev_gray = cur_gray
-
-                    det_batch, raw_cnt, nms_cnt = detect_frame_tiled_with_stats(
-                        model, frame, cfg, use_tiling=True
-                    )
-                    boxes_before_nms += raw_cnt
-                    boxes_after_nms += nms_cnt
-                    tracked_rows = tracker.update(det_batch, frame)
-                    annotated = frame.copy()
-                    frame_items: list[dict[str, Any]] = []
-
-                    for row in tracked_rows:
-                        x1, y1, x2, y2, tid_f, score_f, cls_f = [float(v) for v in row[:7]]
-                        mapped = ID_TO_CANONICAL.get(int(cls_f))
-                        if mapped is None:
-                            continue
-                        tid_key = str(int(tid_f))
-                        conf_val = float(score_f)
-
-                        total_detections += 1
-                        class_detection_counts[mapped] += 1
-
-                        acc = tracks.get(tid_key)
-                        if acc is None:
-                            acc = _TrackAccumulator(
-                                track_key=tid_key,
-                                first_sec=rel_sec,
-                                last_sec=rel_sec,
-                                first_frame_id=frame_id,
-                                last_frame_id=frame_id,
-                            )
-                            tracks[tid_key] = acc
-                        acc.class_votes[mapped] += 1
-                        acc.last_sec = rel_sec
-                        acc.last_frame_id = frame_id
-                        if not acc.frame_ids or acc.frame_ids[-1] != frame_id:
-                            acc.frame_ids.append(frame_id)
-                        acc.seen_secs.append(rel_sec)
-                        cx_raw, cy_raw = (x1 + x2) / 2.0, (y1 + y2) / 2.0
-                        acc.positions.append((rel_sec, cx_raw, cy_raw))
-                        acc.compensated_positions.append(
-                            (rel_sec, cx_raw - cam_dx_total, cy_raw - cam_dy_total)
-                        )
-                        acc.confs.append(conf_val)
-                        acc.box_heights.append(max(0.0, y2 - y1))
-                        acc.max_conf = max(acc.max_conf, conf_val)
-
-                        # Compute per-frame SPS/ECS and save score history
-                        cur_dur = max(0.0, acc.last_sec - acc.first_sec)
-                        _, cur_mov, cur_wand = classify_track_movement(
-                            acc.compensated_positions if compensate_camera_motion else acc.positions
-                        )
-                        if acc.last_movement_label and cur_mov != acc.last_movement_label:
-                            acc.activity_change_frame_ids.add(frame_id)
-                        acc.last_movement_label = cur_mov
-                        f_sps, _ = compute_sps(
-                            duration_s=cur_dur,
-                            location=clean_location,
-                            time_hhmm=clean_start_time,
-                            visits=1,
-                            is_running_or_wandering=(cur_mov in {"running", "wandering"} or cur_wand),
-                            cfg=alert_cfg_v2,
-                        )
-                        maj_cnt = acc.class_votes.most_common(1)[0][1]
-                        f_ecs, _ = compute_ecs(
-                            mean_conf=sum(acc.confs) / len(acc.confs),
-                            majority_class_share=maj_cnt / max(1, sum(acc.class_votes.values())),
-                            telemetry_share=tel_share_v2,
-                            mean_box_height_px=sum(acc.box_heights) / len(acc.box_heights),
-                            cfg=alert_cfg_v2,
-                        )
-                        acc.score_history.append(
-                            {"frame_id": frame_id, "time": _fmt_rel_seconds(rel_sec), "sps": f_sps, "ecs": f_ecs}
-                        )
-
-                        # Save up to 4 evenly-spaced crops per track (avoiding duplicate consecutive crops)
-                        if len(acc.crops) < 4:
-                            pad = 10
-                            cx1 = max(0, int(x1) - pad)
-                            cy1 = max(0, int(y1) - pad)
-                            cx2 = min(width, int(x2) + pad)
-                            cy2 = min(height, int(y2) + pad)
-                            crop_bgr = frame[cy1:cy2, cx1:cx2]
-                            if crop_bgr.size > 0:
-                                acc.crops.append(crop_bgr.copy())
-
-                        frame_items.append(
-                            {
-                                "track_id": tid_key,
-                                "object_class": mapped,
-                                "bbox": [round(x1, 1), round(y1, 1), round(x2, 1), round(y2, 1)],
-                                "confidence": round(conf_val, 3),
-                            }
-                        )
-
-                        color = (46, 204, 113) if mapped == "person" else (255, 191, 0)
-                        ix1, iy1, ix2, iy2 = int(x1), int(y1), int(x2), int(y2)
-                        cv2.rectangle(annotated, (ix1, iy1), (ix2, iy2), color, 2)
-                        lbl = f"{mapped} #{tid_key} {int(conf_val * 100)}%"
-                        cv2.putText(
-                            annotated,
-                            lbl,
-                            (ix1, max(20, iy1 - 6)),
-                            cv2.FONT_HERSHEY_SIMPLEX,
-                            0.55,
-                            color,
-                            2,
-                        )
-
-                    # Compute nearby people/vehicles in this frame + update best_frame snapshot
-                    for i, it_a in enumerate(frame_items):
-                        tid_a = it_a["track_id"]
-                        ax1, ay1, ax2, ay2 = it_a["bbox"]
-                        acx, acy = (ax1 + ax2) / 2.0, (ay1 + ay2) / 2.0
-                        acc_a = tracks[tid_a]
-                        cur_conf = acc_a.confs[-1] if acc_a.confs else 0.0
-                        if cur_conf > acc_a.best_conf:
-                            acc_a.best_conf = cur_conf
-                            acc_a.best_frame_id = frame_id
-                            acc_a.best_frame_bgr = annotated.copy()
-                        for j, it_b in enumerate(frame_items):
-                            if i == j:
-                                continue
-                            bx1, by1, bx2, by2 = it_b["bbox"]
-                            bcx, bcy = (bx1 + bx2) / 2.0, (by1 + by2) / 2.0
-                            if float(np.hypot(acx - bcx, acy - bcy)) <= 180.0:
-                                acc_a.nearby_map[it_b["track_id"]] = f"{it_b['object_class']} #{it_b['track_id']}"
-
-                    if len(frame_items) > len(best_vlm_items):
-                        best_vlm_items = frame_items
-                        best_vlm_frame = frame.copy()
-
-                    cv2.putText(
-                        annotated,
-                        f"{frame_id} | {_fmt_rel_seconds(rel_sec)} | loc: {clean_location}",
-                        (12, 26),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.65,
-                        (245, 245, 245),
-                        2,
-                    )
-                    frame_time_lbl = (
-                        _add_hhmm(clean_start_time, rel_sec)
-                        if clean_start_time is not None
-                        else _fmt_rel_seconds(rel_sec)
-                    )
-                    annotated_history.append(
-                        {
-                            "frame_id": frame_id,
-                            "time": frame_time_lbl,
-                            "time_seconds": round(rel_sec, 2),
-                            "annotated_bgr": annotated.copy(),
-                            "obj_count": len(frame_items),
-                            "items": frame_items,
-                        }
-                    )
-                    if len(frame_items) > peak_obj_count:
-                        peak_obj_count = len(frame_items)
-                        peak_history_idx = len(annotated_history) - 1
-                    writer.write(annotated)
-
+                    step_res = processor.process_frame(frame, rel_sec, evaluate_live=False)
+                    writer.write(step_res["annotated_bgr"])
                 frame_idx += 1
         finally:
             writer.release()
     finally:
         cap.release()
 
-    _transcode_h264_if_available(annotated_video_path)
+    _transcode_h264_if_available(processor.annotated_video_path)
+    return processor.finalize(run_vlm=run_vlm)
 
-    tracks_before_merge = len(tracks)
-    tracks, track_merges = merge_broken_tracks(
-        tracks,
-        max_gap_seconds=cfg.broken_track_max_gap_seconds,
-        max_distance_px=cfg.broken_track_max_distance_px,
-    )
-    tracks_after_merge = len(tracks)
 
-    # Ignore tracks seen for under 1 second
-    tracks = {
-        tid: acc
-        for tid, acc in tracks.items()
-        if (acc.last_sec - acc.first_sec) >= cfg.min_track_duration_seconds
-    }
-    tracks_after_min_duration = len(tracks)
-
-    vlm_analysis = (
-        describe_tracked_objects_vlm(best_vlm_frame, best_vlm_items)
-        if (run_vlm and best_vlm_frame is not None and best_vlm_items)
-        else {
-            "status": "skipped",
-            "model": os.getenv("SENTINEL_VLM_MODEL", "gemini-3.5-flash-lite"),
-            "people": [],
-            "vehicles": [],
-            "relations": [],
-            "error": None,
-        }
-    )
-
-    # Select 4 chronological frames around peak key moment (marked with track IDs)
-    key_frames_4: list[dict[str, Any]] = []
-    if annotated_history and peak_obj_count > 0:
-        start_i = max(0, min(len(annotated_history) - 4, peak_history_idx - 1))
-        key_frames_4 = annotated_history[start_i : start_i + 4]
-
-    key_moment_vlm = (
-        analyze_key_moment_4frames(key_frames_4)
-        if (run_vlm and key_frames_4)
-        else {
-            "status": "skipped",
-            "model": os.getenv("SENTINEL_VLM_MODEL", "gemini-3.5-flash-lite"),
-            "frames": [kf["frame_id"] for kf in key_frames_4],
-            "observations": [],
-            "log_sentences": [],
-            "error": None,
-        }
-    )
-
-    track_stats: dict[str, dict[str, Any]] = {}
-    for tid_key, acc in tracks.items():
-        dwell_s = round(max(0.0, acc.last_sec - acc.first_sec), 2)
-        speed = compute_track_speed_px_s(acc.positions)
-        last_c = (acc.positions[-1][1], acc.positions[-1][2]) if acc.positions else None
-        track_stats[tid_key] = {
-            "speed_px_s": speed,
-            "dwell_seconds": dwell_s,
-            "last_center": last_c,
-        }
-
-    night_active = (
-        _is_night_hhmm(clean_start_time, cfg.night_start_hour, cfg.night_end_hour)
-        if clean_start_time is not None
-        else False
-    )
-    key_moment_alerts: list[dict[str, Any]] = []
-    if key_moment_vlm.get("observations"):
-        parsed_obs = [
-            KeyMomentObservation.model_validate(o) for o in key_moment_vlm["observations"]
-        ]
-        raw_km_alerts = evaluate_key_moment_alerts(
-            parsed_obs,
-            track_stats,
-            key_moment_vlm.get("frames", []),
-            is_night=night_active,
-        )
-        key_moment_alerts = _deduplicate_key_moment_alerts(resolved_video_id, raw_km_alerts)
-
-    track_logs: list[dict[str, Any]] = []
-    alerts: list[dict[str, Any]] = []
-    unique_class_counts: Counter[str] = Counter()
-
-    night_active = (
-        _is_night_hhmm(clean_start_time, cfg.night_start_hour, cfg.night_end_hour)
-        if clean_start_time is not None
-        else False
-    )
-
-    for tid_key, acc in sorted(
-        tracks.items(), key=lambda kv: (kv[1].first_sec, kv[0])
-    ):
-        obj_class = acc.class_votes.most_common(1)[0][0]
-        unique_class_counts[obj_class] += 1
-        dwell_sec = round(max(0.0, acc.last_sec - acc.first_sec), 2)
-
-        repeat_visit = False
-        for i in range(1, len(acc.seen_secs)):
-            if (acc.seen_secs[i] - acc.seen_secs[i - 1]) >= cfg.repeat_gap_seconds:
-                repeat_visit = True
-                break
-
-        zone_pts = 0
-        night_pts = cfg.night_points if night_active else 0
-        long_stay_pts = cfg.long_stay_points if dwell_sec >= cfg.long_stay_min_seconds else 0
-        repeat_pts = cfg.repeat_visit_points if repeat_visit else 0
-        total_score = zone_pts + night_pts + long_stay_pts + repeat_pts
-
-        first_wall = (
-            _add_hhmm(clean_start_time, acc.first_sec)
-            if clean_start_time is not None
-            else "unknown"
-        )
-        last_wall = (
-            _add_hhmm(clean_start_time, acc.last_sec)
-            if clean_start_time is not None
-            else "unknown"
-        )
-        first_seen_str = (
-            f"{first_wall} ({_fmt_rel_seconds(acc.first_sec)})"
-            if clean_start_time is not None
-            else f"unknown ({_fmt_rel_seconds(acc.first_sec)})"
-        )
-        last_seen_str = (
-            f"{last_wall} ({_fmt_rel_seconds(acc.last_sec)})"
-            if clean_start_time is not None
-            else f"unknown ({_fmt_rel_seconds(acc.last_sec)})"
-        )
-
-        reasons: list[str] = []
-        if night_pts:
-            reasons.append(f"Nighttime window ({clean_start_time}, +{night_pts})")
-        if long_stay_pts:
-            reasons.append(
-                f"Long stay ({dwell_sec:.1f}s >= {cfg.long_stay_min_seconds:.0f}s, +{long_stay_pts})"
-            )
-        if repeat_pts:
-            reasons.append(f"Repeat visit after gap (+{repeat_pts})")
-
-        track_entry = {
-            "track_id": tid_key,
-            "object_class": obj_class,
-            "location": clean_location,
-            "first_seen_time": first_seen_str,
-            "last_seen_time": last_seen_str,
-            "first_seen_seconds": round(acc.first_sec, 2),
-            "last_seen_seconds": round(acc.last_sec, 2),
-            "dwell_seconds": dwell_sec,
-            "first_frame_id": acc.first_frame_id,
-            "last_frame_id": acc.last_frame_id,
-            "frame_count": len(acc.frame_ids),
-            "max_confidence": round(acc.max_conf, 3),
-            "score": total_score,
-            "score_parts": {
-                "restricted_zone": zone_pts,
-                "night": night_pts,
-                "long_stay": long_stay_pts,
-                "repeat_visit": repeat_pts,
-            },
-            "reasons": reasons,
-            "alert_triggered": total_score >= cfg.alert_threshold,
-        }
-        track_logs.append(track_entry)
-
-        if total_score >= cfg.alert_threshold:
-            alerts.append(
-                {
-                    "alert_id": f"ALT-{run_id}-T{tid_key}",
-                    "track_id": tid_key,
-                    "object_class": obj_class,
-                    "location": clean_location,
-                    "score": total_score,
-                    "threshold": cfg.alert_threshold,
-                    "score_parts": track_entry["score_parts"],
-                    "first_seen_time": first_seen_str,
-                    "last_seen_time": last_seen_str,
-                    "first_frame_id": acc.first_frame_id,
-                    "last_frame_id": acc.last_frame_id,
-                    "reason": "; ".join(reasons),
-                }
-            )
-
-    cls_summary = (
-        ", ".join(f"{cnt} {cls}" for cls, cnt in unique_class_counts.most_common())
-        or "0 tracked objects"
-    )
-    summary = (
-        f"Processed {processed_frames} frames (~{effective_fps:.1f} FPS) from {src.name} "
-        f"at location '{clean_location}' (start time: {clean_start_time or 'unknown'}): "
-        f"tracked {len(track_logs)} unique object(s) ({cls_summary}), "
-        f"{total_detections} total detections, and raised {len(alerts)} alert(s) "
-        f"(threshold {cfg.alert_threshold}/100)."
-    )
-
-    # Build Step 1 Context Log (one record per track ID)
-    snap_dir = out_root / "snapshots"
-    snap_dir.mkdir(parents=True, exist_ok=True)
-    prelim_activity: list[dict[str, Any]] = []
-    for tid_key, acc in sorted(
-        tracks.items(), key=lambda kv: (kv[1].first_sec, kv[0])
-    ):
-        obj_type = acc.class_votes.most_common(1)[0][0]
-        duration_s = round(max(0.0, acc.last_sec - acc.first_sec), 2)
-        visits = 1 + sum(
-            1
-            for i in range(1, len(acc.seen_secs))
-            if (acc.seen_secs[i] - acc.seen_secs[i - 1]) >= cfg.repeat_gap_seconds
-        )
-        mov_positions = (
-            acc.compensated_positions
-            if (compensate_camera_motion and acc.compensated_positions)
-            else acc.positions
-        )
-        speed_px_s, movement_lbl, is_wandering = classify_track_movement(mov_positions)
-        mean_conf = round(sum(acc.confs) / len(acc.confs), 3) if acc.confs else 0.0
-        max_h = max(acc.box_heights) if acc.box_heights else 0.0
-        mean_h = round(sum(acc.box_heights) / len(acc.box_heights), 1) if acc.box_heights else 0.0
-        total_votes = max(1, sum(acc.class_votes.values()))
-        maj_share = round(acc.class_votes.most_common(1)[0][1] / total_votes, 3)
-
-        snap_path = snap_dir / f"track_{tid_key}.jpg"
-        if acc.best_frame_bgr is not None:
-            cv2.imwrite(str(snap_path), acc.best_frame_bgr)
-
-        prelim_activity.append(
-            {
-                "video_id": resolved_video_id,
-                "track_id": tid_key,
-                "type": obj_type,
-                "colour": "unclear",
-                "activity": movement_lbl,
-                "movement": movement_lbl,
-                "is_wandering": is_wandering,
-                "speed_px_s": speed_px_s,
-                "description": "unclear",
-                "first_seen": _fmt_rel_seconds(acc.first_sec),
-                "last_seen": _fmt_rel_seconds(acc.last_sec),
-                "first_seen_seconds": round(acc.first_sec, 2),
-                "last_seen_seconds": round(acc.last_sec, 2),
-                "duration": duration_s,
-                "visits": visits,
-                "nearby": sorted(acc.nearby_map.values()),
-                "nearby_track_ids": sorted(acc.nearby_map.keys()),
-                "location": clean_location,
-                "altitude": clean_altitude,
-                "start_time": clean_start_time or "unknown",
-                "mean_confidence": mean_conf,
-                "majority_class_share": maj_share,
-                "mean_box_height": mean_h,
-                "max_box_height": round(max_h, 1),
-                "frame_count": len(acc.frame_ids),
-                "frame_ids": list(acc.frame_ids),
-                "score_history": acc.score_history,
-                "vlm_activity": "unclear",
-                "best_frame": acc.best_frame_id,
-                "best_frame_path": str(snap_path) if snap_path.is_file() else None,
-                "best_frame_url": f"/api/upload-runs/{run_id}/track-snapshot/{tid_key}"
-                if snap_path.is_file()
-                else None,
-                "vlm_status": "skipped",
-            }
-        )
-
-    gemini_calls = 0
-    gemini_cache_hits = 0
-    if run_vlm and prelim_activity:
-        selected_ids = set(select_important_tracks_for_vlm(prelim_activity, max_tracks=20))
-        for rec in prelim_activity:
-            if rec["track_id"] not in selected_ids:
-                continue
-            acc = tracks[rec["track_id"]]
-            vlm_out = describe_track_crops_vlm(
-                rec["track_id"],
-                rec["type"],
-                acc.crops,
-                video_id=resolved_video_id,
-                movement_activity=rec["movement"],
-            )
-            if vlm_out.get("api_called"):
-                gemini_calls += 1
-            if vlm_out.get("cache_hit"):
-                gemini_cache_hits += 1
-            rec["colour"] = vlm_out["colour"]
-            rec["description"] = vlm_out["description"]
-            rec["vlm_status"] = vlm_out["vlm_status"]
-            rec["vlm_activity"] = vlm_out["activity"]
-            if vlm_out["activity"] != "unclear":
-                rec["activity"] = f"{rec['movement']} ({vlm_out['activity']})"
-            if "429" in vlm_out.get("description", "") or vlm_out["vlm_status"] == "rate_limited":
-                break
-
-    if vlm_analysis.get("status") in {"ok", "error"}:
-        gemini_calls += 1
-    if key_moment_vlm.get("status") in {"ok", "rejected"}:
-        gemini_calls += 1
-
-    for t in track_logs:
-        t["video_id"] = resolved_video_id
-
-    act_by_tid = {str(r["track_id"]): r for r in prelim_activity}
-    eval_v2 = evaluate_upload_alerts(resolved_video_id, prelim_activity, cfg=alert_cfg_v2)
-    alerts = eval_v2["alerts"]
-    weak_evidence_logs = eval_v2["weak_evidence_logs"]
-    decision_report = eval_v2["decision_report"]
-    for a in alerts:
-        tid0 = str((a.get("track_ids") or [""])[0])
-        rec0 = act_by_tid.get(tid0)
-        a["snapshot_url"] = a.get("best_snapshot")
-        a["time_seconds"] = 0.0
-        if rec0:
-            try:
-                mm, ss = str(rec0["first_seen"]).split(":")
-                a["time_seconds"] = round(int(mm) * 60 + float(ss), 2)
-            except Exception:
-                a["time_seconds"] = 0.0
-    key_moment_alerts = []
-
-    # Index every sampled frame's detections; save images at least every 2s + key events
-    fidx_dir = out_root / "frame_index"
-    fidx_dir.mkdir(parents=True, exist_ok=True)
-    first_appearance_fids: dict[str, list[str]] = {}
-    exit_fids: dict[str, list[str]] = {}
-    activity_change_fids: dict[str, list[str]] = {}
-    for tid_k, acc in tracks.items():
-        if acc.first_frame_id:
-            first_appearance_fids.setdefault(acc.first_frame_id, []).append(tid_k)
-        if acc.last_frame_id:
-            exit_fids.setdefault(acc.last_frame_id, []).append(tid_k)
-        for cfid in acc.activity_change_frame_ids:
-            activity_change_fids.setdefault(cfid, []).append(tid_k)
-    best_frame_ids = {r["best_frame"]: r["track_id"] for r in prelim_activity if r.get("best_frame")}
-    rule_passed_fids: set[str] = set()
-    for al in alerts:
-        for afid in al.get("frame_ids") or []:
-            rule_passed_fids.add(str(afid))
-    km_frame_ids = set(key_moment_vlm.get("frames", []))
-
-    frame_index: list[dict[str, Any]] = []
-    last_img_saved_sec = -999.0
-    images_saved_count = 0
-    reason_counts: Counter[str] = Counter()
-    for pos, hitem in enumerate(annotated_history):
-        fid = hitem["frame_id"]
-        tsec = float(hitem["time_seconds"])
-        objs = []
-        for it in hitem["items"]:
-            rec = act_by_tid.get(str(it["track_id"]))
-            objs.append(
-                {
-                    "track_id": str(it["track_id"]),
-                    "type": it["object_class"],
-                    "colour": rec["colour"] if rec else "unclear",
-                    "activity": rec["activity"] if rec else "unknown",
-                    "duration": rec["duration"] if rec else 0.0,
-                    "description": rec["description"] if rec else "unclear",
-                    "bbox": it.get("bbox"),
-                    "confidence": it.get("confidence"),
-                }
-            )
-        reasons_saved: list[str] = []
-        if pos == 0 or (tsec - last_img_saved_sec) >= 2.0:
-            reasons_saved.append("2s periodic interval")
-        if fid in first_appearance_fids:
-            reasons_saved.append(f"First appearance (#{', #'.join(first_appearance_fids[fid][:3])})")
-        if fid in best_frame_ids:
-            reasons_saved.append(f"Clearest view (Track #{best_frame_ids[fid]})")
-        if fid in activity_change_fids:
-            reasons_saved.append(f"Activity change (#{', #'.join(activity_change_fids[fid][:3])})")
-        if fid in rule_passed_fids:
-            reasons_saved.append("Rule passed")
-        if fid in exit_fids:
-            reasons_saved.append(f"Exit (#{', #'.join(exit_fids[fid][:3])})")
-        if pos == peak_history_idx and hitem["obj_count"] > 0:
-            reasons_saved.append("Peak object count")
-        if fid in km_frame_ids:
-            reasons_saved.append("Key-moment sequence")
-
-        should_save_image = bool(reasons_saved)
-        if should_save_image:
-            thumb_p = fidx_dir / f"{fid}.jpg"
-            cv2.imwrite(str(thumb_p), hitem["annotated_bgr"])
-            last_img_saved_sec = tsec
-            images_saved_count += 1
-            for r_lbl in reasons_saved:
-                reason_counts[r_lbl.split(" (")[0]] += 1
-            thumb_path_str = str(thumb_p)
-            thumb_url_str = f"/api/upload-runs/{run_id}/frame-thumb/{fid}"
-        else:
-            reasons_saved.append("Sampled frame detections")
-            thumb_path_str = ""
-            thumb_url_str = ""
-
-        frame_index.append(
-            {
-                "video_id": resolved_video_id,
-                "frame_id": fid,
-                "time": hitem["time"],
-                "time_seconds": tsec,
-                "frame_width": width,
-                "frame_height": height,
-                "objects": objs,
-                "object_count": len(objs),
-                "why_saved": "; ".join(reasons_saved),
-                "image_saved": should_save_image,
-                "important": should_save_image,
-                "thumbnail_path": thumb_path_str,
-                "thumbnail_url": thumb_url_str,
-            }
-        )
-
-    index_video_frames_fts(
-        resolved_video_id, run_id, frame_index, prelim_activity
-    )
-
-    return {
-        "run_id": run_id,
-        "video_id": resolved_video_id,
-        "video_name": src.name,
-        "model": f"{cfg.model_repo} (best.pt, imgsz={cfg.imgsz}, person_conf={cfg.person_conf}, vehicle_conf={cfg.vehicle_conf}, 2x2 tiled + {'BoT-SORT+GMC' if tracker_type.lower() == 'botsort' else 'ByteTrack'})",
-        "model_classes": model_classes,
-        "location": clean_location,
-        "start_time": clean_start_time or "unknown",
-        "altitude": clean_altitude,
-        "counts": {
-            "frames_processed": processed_frames,
-            "frame_images_saved": images_saved_count,
-            "frame_save_reasons": dict(reason_counts),
-            "total_detections": total_detections,
-            "boxes_before_nms": boxes_before_nms,
-            "boxes_after_nms": boxes_after_nms,
-            "tracks_before_merge": tracks_before_merge,
-            "tracks_after_merge": tracks_after_merge,
-            "tracks_after_min_duration": tracks_after_min_duration,
-            "unique_tracks": len(track_logs),
-            "unique_tracks_by_class": dict(unique_class_counts),
-            "detections_by_class": dict(class_detection_counts),
-            "alerts": len(alerts),
-            "gemini_calls": gemini_calls,
-            "gemini_cache_hits": gemini_cache_hits,
-        },
-        "track_merges": track_merges,
-        "activity_log": prelim_activity,
-        "frame_index": frame_index,
-        "tracks": track_logs,
-        "alerts": alerts,
-        "weak_evidence_logs": weak_evidence_logs,
-        "decision_report": decision_report,
-        "key_moment_vlm": key_moment_vlm,
-        "key_moment_alerts": key_moment_alerts,
-        "vlm_analysis": vlm_analysis,
-        "summary": summary,
-        "annotated_video_path": str(annotated_video_path),
-        "annotated_video_url": f"/api/upload-runs/{run_id}/annotated-video",
-        "scoring_config": {
-            "restricted_zone_points": 0,
-            "night_points": cfg.night_points,
-            "long_stay_points": cfg.long_stay_points,
-            "repeat_visit_points": cfg.repeat_visit_points,
-            "alert_threshold": cfg.alert_threshold,
-            "long_stay_min_seconds": cfg.long_stay_min_seconds,
-            "repeat_gap_seconds": cfg.repeat_gap_seconds,
-        },
-    }
