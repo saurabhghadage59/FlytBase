@@ -424,7 +424,8 @@ def main() -> None:
     # MAIN VIEW: Video + Alerts side by side
     col_vid, col_al = st.columns([3, 2])
     with col_vid:
-        vpath = Path(str(data.get("annotated_video_path") or ""))
+        demo_vid = DEMO_DATA_DIR / f"{data.get('run_id')}_annotated.mp4"
+        vpath = demo_vid if demo_vid.is_file() else Path(str(data.get("annotated_video_path") or ""))
         if not vpath.is_file() and not data.get("is_simulated_text"):
             cand_samples = sorted((Path(_REPO_ROOT) / "data" / "samples").glob("*.mp4"))
             if cand_samples:
