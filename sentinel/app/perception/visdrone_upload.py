@@ -1384,8 +1384,8 @@ class VideoStreamProcessor:
                     }
                 )
             reasons_saved: list[str] = []
-            if pos == 0 or (tsec - last_img_saved_sec) >= 2.0:
-                reasons_saved.append("2s periodic interval")
+            if pos == 0 or (tsec - last_img_saved_sec) >= 5.0:
+                reasons_saved.append("5s periodic interval")
             if fid in first_appearance_fids:
                 reasons_saved.append(f"First appearance (#{', #'.join(first_appearance_fids[fid][:3])})")
             if fid in best_frame_ids:
@@ -1393,13 +1393,7 @@ class VideoStreamProcessor:
             if fid in activity_change_fids:
                 reasons_saved.append(f"Activity change (#{', #'.join(activity_change_fids[fid][:3])})")
             if fid in rule_passed_fids:
-                reasons_saved.append("Rule passed")
-            if fid in exit_fids:
-                reasons_saved.append(f"Exit (#{', #'.join(exit_fids[fid][:3])})")
-            if pos == self.peak_history_idx and hitem["obj_count"] > 0:
-                reasons_saved.append("Peak object count")
-            if fid in km_frame_ids:
-                reasons_saved.append("Key-moment sequence")
+                reasons_saved.append("Alert")
 
             should_save_image = bool(reasons_saved)
             if should_save_image:

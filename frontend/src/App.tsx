@@ -984,6 +984,16 @@ export default function App() {
                                 <span className="font-mono text-[11px] text-slate-400">
                                   {al.timeRange}
                                 </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    jumpRealVideoTo(al.time_seconds);
+                                  }}
+                                  className="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold"
+                                >
+                                  ▶ Play from {String(al.timeRange || "00:00.0").split(" ")[0]}
+                                </button>
                               </div>
                               {al.needs_review && (
                                 <span className="px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[11px] font-medium">
@@ -1140,9 +1150,9 @@ export default function App() {
                           </div>
                         )}
 
-                        <details className="text-[11px] text-slate-400">
+                        <details open className="text-[11px] text-slate-400">
                           <summary className="cursor-pointer text-slate-300 hover:text-sky-300 select-none">
-                            Per-rule evaluations (click to expand)
+                            Per-rule evaluations (all rules A–E)
                           </summary>
                           <div className="mt-2 overflow-x-auto rounded-lg border border-slate-800 bg-[#0A1120]">
                             <table className="w-full text-left border-collapse text-[11px]">

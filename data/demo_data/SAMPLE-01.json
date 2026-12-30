@@ -22,15 +22,12 @@
   "altitude": "unknown",
   "counts": {
     "frames_processed": 287,
-    "frame_images_saved": 178,
+    "frame_images_saved": 153,
     "frame_save_reasons": {
-      "2s periodic interval": 1,
+      "5s periodic interval": 1,
       "First appearance": 66,
       "Clearest view": 97,
-      "Exit": 65,
-      "Activity change": 78,
-      "Key-moment sequence": 4,
-      "Peak object count": 1
+      "Activity change": 78
     },
     "total_detections": 2618,
     "boxes_before_nms": 7417,
@@ -25135,7 +25132,7 @@
         }
       ],
       "object_count": 17,
-      "why_saved": "2s periodic interval; First appearance (#1, #10, #11); Clearest view (Track #13)",
+      "why_saved": "5s periodic interval; First appearance (#1, #10, #11); Clearest view (Track #13)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0001.jpg",
@@ -27574,11 +27571,11 @@
         }
       ],
       "object_count": 17,
-      "why_saved": "Exit (#12)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0010.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0010"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -27830,7 +27827,7 @@
         }
       ],
       "object_count": 16,
-      "why_saved": "First appearance (#23); Exit (#13)",
+      "why_saved": "First appearance (#23)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0011.jpg",
@@ -28508,7 +28505,7 @@
         }
       ],
       "object_count": 15,
-      "why_saved": "Clearest view (Track #23); Exit (#1)",
+      "why_saved": "Clearest view (Track #23)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0014.jpg",
@@ -29005,7 +29002,7 @@
         }
       ],
       "object_count": 17,
-      "why_saved": "First appearance (#39, #43); Clearest view (Track #17); Exit (#17, #5)",
+      "why_saved": "First appearance (#39, #43); Clearest view (Track #17)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0016.jpg",
@@ -30345,11 +30342,11 @@
         }
       ],
       "object_count": 17,
-      "why_saved": "Exit (#23)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0021.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0021"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -30616,7 +30613,7 @@
         }
       ],
       "object_count": 17,
-      "why_saved": "First appearance (#71); Exit (#11)",
+      "why_saved": "First appearance (#71)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0022.jpg",
@@ -30857,7 +30854,7 @@
         }
       ],
       "object_count": 15,
-      "why_saved": "Clearest view (Track #4); Activity change (#71); Exit (#7, #39)",
+      "why_saved": "Clearest view (Track #4); Activity change (#71)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0023.jpg",
@@ -32242,7 +32239,7 @@
         }
       ],
       "object_count": 20,
-      "why_saved": "First appearance (#103, #98); Clearest view (Track #88); Exit (#2, #3)",
+      "why_saved": "First appearance (#103, #98); Clearest view (Track #88)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0028.jpg",
@@ -33265,7 +33262,7 @@
         }
       ],
       "object_count": 25,
-      "why_saved": "Clearest view (Track #121); Activity change (#128); Exit (#14)",
+      "why_saved": "Clearest view (Track #121); Activity change (#128)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0031.jpg",
@@ -33596,7 +33593,7 @@
         }
       ],
       "object_count": 21,
-      "why_saved": "Clearest view (Track #128); Exit (#16)",
+      "why_saved": "Clearest view (Track #128)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0032.jpg",
@@ -33882,7 +33879,7 @@
         }
       ],
       "object_count": 18,
-      "why_saved": "Clearest view (Track #125); Exit (#103)",
+      "why_saved": "Clearest view (Track #125)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0033.jpg",
@@ -34303,7 +34300,7 @@
         }
       ],
       "object_count": 27,
-      "why_saved": "First appearance (#167, #176); Activity change (#71); Exit (#15, #6)",
+      "why_saved": "First appearance (#167, #176); Activity change (#71)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0034.jpg",
@@ -34694,7 +34691,7 @@
         }
       ],
       "object_count": 25,
-      "why_saved": "Clearest view (Track #124); Exit (#10, #4, #8)",
+      "why_saved": "Clearest view (Track #124)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0035.jpg",
@@ -34785,11 +34782,11 @@
         }
       ],
       "object_count": 5,
-      "why_saved": "Exit (#25, #85, #98)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0036.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0036"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -35149,11 +35146,11 @@
         }
       ],
       "object_count": 3,
-      "why_saved": "Exit (#167)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0040.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0040"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -35814,11 +35811,11 @@
         }
       ],
       "object_count": 12,
-      "why_saved": "Exit (#43)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0045.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0045"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -35995,7 +35992,7 @@
         }
       ],
       "object_count": 11,
-      "why_saved": "Clearest view (Track #197); Exit (#197)",
+      "why_saved": "Clearest view (Track #197)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0046.jpg",
@@ -38660,7 +38657,7 @@
         }
       ],
       "object_count": 25,
-      "why_saved": "First appearance (#334, #335); Clearest view (Track #304); Exit (#304)",
+      "why_saved": "First appearance (#334, #335); Clearest view (Track #304)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0056.jpg",
@@ -39006,7 +39003,7 @@
         }
       ],
       "object_count": 22,
-      "why_saved": "Clearest view (Track #335); Exit (#291)",
+      "why_saved": "Clearest view (Track #335)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0057.jpg",
@@ -40044,7 +40041,7 @@
         }
       ],
       "object_count": 21,
-      "why_saved": "Clearest view (Track #271); Exit (#264, #326)",
+      "why_saved": "Clearest view (Track #271)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0060.jpg",
@@ -40706,11 +40703,11 @@
         }
       ],
       "object_count": 21,
-      "why_saved": "Exit (#271, #281, #334)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0062.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0062"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -40977,7 +40974,7 @@
         }
       ],
       "object_count": 17,
-      "why_saved": "Clearest view (Track #317); Exit (#317)",
+      "why_saved": "Clearest view (Track #317)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0063.jpg",
@@ -41233,11 +41230,11 @@
         }
       ],
       "object_count": 16,
-      "why_saved": "Exit (#284)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0064.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0064"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -41429,7 +41426,7 @@
         }
       ],
       "object_count": 12,
-      "why_saved": "Activity change (#208); Exit (#261)",
+      "why_saved": "Activity change (#208)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0065.jpg",
@@ -41685,7 +41682,7 @@
         }
       ],
       "object_count": 16,
-      "why_saved": "Clearest view (Track #288); Activity change (#208); Exit (#269, #307)",
+      "why_saved": "Clearest view (Track #288); Activity change (#208)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0066.jpg",
@@ -41971,7 +41968,7 @@
         }
       ],
       "object_count": 18,
-      "why_saved": "Clearest view (Track #301); Exit (#45, #75, #76)",
+      "why_saved": "Clearest view (Track #301)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0067.jpg",
@@ -42550,7 +42547,7 @@
         }
       ],
       "object_count": 4,
-      "why_saved": "Activity change (#402); Exit (#406)",
+      "why_saved": "Activity change (#402)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0077.jpg",
@@ -43007,11 +43004,11 @@
         }
       ],
       "object_count": 5,
-      "why_saved": "Exit (#410)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0084.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0084"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -43220,11 +43217,11 @@
         }
       ],
       "object_count": 4,
-      "why_saved": "Exit (#404)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0087.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0087"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -43648,11 +43645,11 @@
         }
       ],
       "object_count": 3,
-      "why_saved": "Exit (#426)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0095.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0095"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -43923,11 +43920,11 @@
         }
       ],
       "object_count": 2,
-      "why_saved": "Exit (#244, #402)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0100.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0100"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -44894,11 +44891,11 @@
         }
       ],
       "object_count": 6,
-      "why_saved": "Exit (#467)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0111.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0111"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -45698,7 +45695,7 @@
         }
       ],
       "object_count": 6,
-      "why_saved": "Clearest view (Track #457); Exit (#455)",
+      "why_saved": "Clearest view (Track #457)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0120.jpg",
@@ -45880,11 +45877,11 @@
         }
       ],
       "object_count": 5,
-      "why_saved": "Exit (#457)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0122.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0122"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -45941,7 +45938,7 @@
         }
       ],
       "object_count": 3,
-      "why_saved": "Activity change (#461); Exit (#458)",
+      "why_saved": "Activity change (#461)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0123.jpg",
@@ -45987,11 +45984,11 @@
         }
       ],
       "object_count": 2,
-      "why_saved": "Exit (#427)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0124.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0124"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -46247,7 +46244,7 @@
         }
       ],
       "object_count": 3,
-      "why_saved": "Activity change (#492); Exit (#461)",
+      "why_saved": "Activity change (#492)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0133.jpg",
@@ -46598,11 +46595,11 @@
         }
       ],
       "object_count": 4,
-      "why_saved": "Exit (#492)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0139.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0139"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -47101,11 +47098,11 @@
         }
       ],
       "object_count": 3,
-      "why_saved": "Exit (#518, #520, #522)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0147.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0147"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -47268,7 +47265,7 @@
         }
       ],
       "object_count": 6,
-      "why_saved": "First appearance (#560, #563, #564); Clearest view (Track #560); Activity change (#555, #559); Exit (#501)",
+      "why_saved": "First appearance (#560, #563, #564); Clearest view (Track #560); Activity change (#555, #559)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0150.jpg",
@@ -48252,7 +48249,7 @@
         }
       ],
       "object_count": 9,
-      "why_saved": "First appearance (#584); Exit (#559)",
+      "why_saved": "First appearance (#584)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0159.jpg",
@@ -48630,11 +48627,11 @@
         }
       ],
       "object_count": 7,
-      "why_saved": "Exit (#576)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0162.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0162"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -49418,11 +49415,11 @@
         }
       ],
       "object_count": 6,
-      "why_saved": "Exit (#563)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0170.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0170"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -49783,11 +49780,11 @@
         }
       ],
       "object_count": 4,
-      "why_saved": "Exit (#560, #564)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0175.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0175"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -50616,7 +50613,7 @@
         }
       ],
       "object_count": 8,
-      "why_saved": "Clearest view (Track #582); Exit (#582)",
+      "why_saved": "Clearest view (Track #582)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0183.jpg",
@@ -50798,7 +50795,7 @@
         }
       ],
       "object_count": 6,
-      "why_saved": "Clearest view (Track #670); Exit (#555)",
+      "why_saved": "Clearest view (Track #670)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0185.jpg",
@@ -51298,11 +51295,11 @@
         }
       ],
       "object_count": 5,
-      "why_saved": "Exit (#635)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0190.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0190"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -51601,7 +51598,7 @@
         }
       ],
       "object_count": 7,
-      "why_saved": "Activity change (#738, #756); Exit (#617)",
+      "why_saved": "Activity change (#738, #756)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0193.jpg",
@@ -51722,7 +51719,7 @@
         }
       ],
       "object_count": 7,
-      "why_saved": "Activity change (#731); Exit (#584, #647, #670)",
+      "why_saved": "Activity change (#731)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0194.jpg",
@@ -52468,11 +52465,11 @@
         }
       ],
       "object_count": 5,
-      "why_saved": "Exit (#756)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0206.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0206"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -52544,7 +52541,7 @@
         }
       ],
       "object_count": 4,
-      "why_saved": "Activity change (#844); Exit (#804, #806)",
+      "why_saved": "Activity change (#844)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0207.jpg",
@@ -52667,7 +52664,7 @@
         }
       ],
       "object_count": 1,
-      "why_saved": "Activity change (#844); Exit (#844)",
+      "why_saved": "Activity change (#844)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0210.jpg",
@@ -52773,11 +52770,11 @@
         }
       ],
       "object_count": 2,
-      "why_saved": "Exit (#797)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0215.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0215"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -53277,11 +53274,11 @@
         }
       ],
       "object_count": 2,
-      "why_saved": "Exit (#888)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0232.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0232"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -58274,7 +58271,7 @@
         }
       ],
       "object_count": 40,
-      "why_saved": "Clearest view (Track #950); Activity change (#1083); Exit (#986)",
+      "why_saved": "Clearest view (Track #950); Activity change (#1083)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0249.jpg",
@@ -58965,7 +58962,7 @@
         }
       ],
       "object_count": 45,
-      "why_saved": "First appearance (#1198, #1199, #1203); Clearest view (Track #1165); Activity change (#1169); Exit (#1035)",
+      "why_saved": "First appearance (#1198, #1199, #1203); Clearest view (Track #1165); Activity change (#1169)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0250.jpg",
@@ -59671,7 +59668,7 @@
         }
       ],
       "object_count": 46,
-      "why_saved": "First appearance (#1215, #1217); Clearest view (Track #1203); Activity change (#957, #980, #1169); Key-moment sequence",
+      "why_saved": "First appearance (#1215, #1217); Clearest view (Track #1203); Activity change (#957, #980, #1169)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0251.jpg",
@@ -60467,7 +60464,7 @@
         }
       ],
       "object_count": 52,
-      "why_saved": "First appearance (#1231, #1233, #1236); Clearest view (Track #1083); Activity change (#1055, #1199, #1203); Peak object count; Key-moment sequence",
+      "why_saved": "First appearance (#1231, #1233, #1236); Clearest view (Track #1083); Activity change (#1055, #1199, #1203)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0252.jpg",
@@ -61173,7 +61170,7 @@
         }
       ],
       "object_count": 46,
-      "why_saved": "Clearest view (Track #1124); Activity change (#1049, #1203); Key-moment sequence",
+      "why_saved": "Clearest view (Track #1124); Activity change (#1049, #1203)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0253.jpg",
@@ -61864,7 +61861,7 @@
         }
       ],
       "object_count": 45,
-      "why_saved": "Clearest view (Track #1217); Activity change (#1203); Key-moment sequence",
+      "why_saved": "Clearest view (Track #1217); Activity change (#1203)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0254.jpg",
@@ -62555,7 +62552,7 @@
         }
       ],
       "object_count": 45,
-      "why_saved": "First appearance (#1268, #1276); Clearest view (Track #1158); Activity change (#1051, #1215); Exit (#988, #1012)",
+      "why_saved": "First appearance (#1268, #1276); Clearest view (Track #1158); Activity change (#1051, #1215)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0255.jpg",
@@ -64568,7 +64565,7 @@
         }
       ],
       "object_count": 46,
-      "why_saved": "Clearest view (Track #1076); Activity change (#1052); Exit (#989)",
+      "why_saved": "Clearest view (Track #1076); Activity change (#1052)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0258.jpg",
@@ -65229,7 +65226,7 @@
         }
       ],
       "object_count": 43,
-      "why_saved": "Activity change (#1199, #1215); Exit (#1015)",
+      "why_saved": "Activity change (#1199, #1215)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0259.jpg",
@@ -65860,7 +65857,7 @@
         }
       ],
       "object_count": 41,
-      "why_saved": "Clearest view (Track #1236); Activity change (#1071, #1199); Exit (#950)",
+      "why_saved": "Clearest view (Track #1236); Activity change (#1071, #1199)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0260.jpg",
@@ -66506,7 +66503,7 @@
         }
       ],
       "object_count": 42,
-      "why_saved": "Clearest view (Track #1052); Activity change (#1009); Exit (#1000, #1055, #1158)",
+      "why_saved": "Clearest view (Track #1052); Activity change (#1009)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0261.jpg",
@@ -67167,7 +67164,7 @@
         }
       ],
       "object_count": 43,
-      "why_saved": "Clearest view (Track #1276); Activity change (#1011, #1052, #1268); Exit (#956, #960, #961)",
+      "why_saved": "Clearest view (Track #1276); Activity change (#1011, #1052, #1268)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0262.jpg",
@@ -67783,7 +67780,7 @@
         }
       ],
       "object_count": 40,
-      "why_saved": "Clearest view (Track #1198); Exit (#938, #940, #949)",
+      "why_saved": "Clearest view (Track #1198)",
       "image_saved": true,
       "important": true,
       "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0263.jpg",
@@ -68674,11 +68671,11 @@
         }
       ],
       "object_count": 2,
-      "why_saved": "Exit (#1406)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0286.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0286"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     },
     {
       "video_id": "VID-09774C11E0",
@@ -68705,11 +68702,11 @@
         }
       ],
       "object_count": 1,
-      "why_saved": "Exit (#1403)",
-      "image_saved": true,
-      "important": true,
-      "thumbnail_path": "C:\\Users\\ASUS\\Desktop\\FlytBase\\data\\videos\\annotated\\SAMPLE-01\\frame_index\\F0287.jpg",
-      "thumbnail_url": "/api/upload-runs/SAMPLE-01/frame-thumb/F0287"
+      "why_saved": "Sampled frame detections",
+      "image_saved": false,
+      "important": false,
+      "thumbnail_path": "",
+      "thumbnail_url": ""
     }
   ],
   "tracks": [
