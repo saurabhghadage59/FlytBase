@@ -47,7 +47,7 @@ SOC_CSS = """
     border-right: 1px solid #1E293B !important;
   }
   .block-container {
-    padding-top: 1.2rem !important;
+    padding-top: 3.8rem !important;
     padding-bottom: 2rem !important;
     max-width: 1440px !important;
   }
