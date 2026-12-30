@@ -187,6 +187,8 @@ upload_alerts_v2:
     A_night_person_min_seconds: 3.0
     B_gate_person_min_seconds: 20.0
     C_near_vehicle_min_seconds: 20.0
+    D_enabled: false
+    D_disabled_reason: "Group running detection disabled: unreliable with a moving drone"
     D_running_together_min_people: 2
     D_running_together_min_seconds: 2.0
     D_group_idle_end_seconds: 5.0

@@ -118,6 +118,7 @@ def test_case_2_person_walks_by_day_other_location_5s_no_alert() -> None:
 
 def test_case_3_two_run_day_unknown_loc_4s_low_needs_review() -> None:
     cfg = load_upload_alert_config()
+    cfg = {**cfg, "rules": {**(cfg.get("rules") or {}), "D_enabled": True}}
     sps, _ = compute_sps(
         duration_s=4.0,
         location="unknown",

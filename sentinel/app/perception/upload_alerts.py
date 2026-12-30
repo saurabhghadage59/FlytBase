@@ -388,12 +388,16 @@ def evaluate_upload_alerts(
                 best = cur
         return best
 
+    d_enabled = bool(rcfg.get("D_enabled", True))
+    d_disabled_reason = str(
+        rcfg.get("D_disabled_reason", "Group running detection disabled: unreliable with a moving drone")
+    )
     d_min_people = int(rcfg.get("D_running_together_min_people", 2))
     d_min_sec = float(rcfg.get("D_running_together_min_seconds", 2.0))
     idle_end_s = float(rcfg.get("D_group_idle_end_seconds", 5.0))
     prox_px = float(rcfg.get("D_group_proximity_px", 220.0))
 
-    if len(running_candidates) >= d_min_people:
+    if d_enabled and len(running_candidates) >= d_min_people:
         ordered_cands = sorted(
             running_candidates,
             key=lambda it: (_cand_span(it["tr"])[0], _cand_span(it["tr"])[1], str(it["tr"]["track_id"])),
@@ -682,7 +686,13 @@ def evaluate_upload_alerts(
     # Rule D: 2+ nearby people running together >= 2s
     d_req_p = int(rcfg.get("D_running_together_min_people", 2))
     d_req_s = float(rcfg.get("D_running_together_min_seconds", 2.0))
-    if "D" in fired_by_rule:
+    if not d_enabled:
+        rule_evaluations.append({
+            "rule": "D", "status": "disabled", "required_value": f">= {d_req_p} people running >= {d_req_s:.0f} s",
+            "actual_value": d_disabled_reason,
+            "object_id": "none", "time": "disabled", "sps": "-", "ecs": "-",
+        })
+    elif "D" in fired_by_rule:
         al = fired_by_rule["D"]
         rule_evaluations.append({
             "rule": "D", "status": "passed", "required_value": f">= {d_req_p} people running >= {d_req_s:.0f} s",
@@ -723,11 +733,16 @@ def evaluate_upload_alerts(
             f"Alert because {al['reason']} SPS {al['peak_sps']:.2f}, ECS {al['ecs']:.2f}."
             for al in sorted_alerts
         ]
+        disabled_msgs = [
+            e["actual_value"]
+            for e in rule_evaluations
+            if e["status"] == "disabled"
+        ]
         decision_report = {
             "headline": "Alert raised",
-            "sentences": sentences,
+            "sentences": sentences + disabled_msgs,
             "closest_misses": [],
-            "not_checked": [e["actual_value"] for e in rule_evaluations if e["status"] == "not checked"],
+            "not_checked": [e["actual_value"] for e in rule_evaluations if e["status"] in {"not checked", "disabled"}],
             "weak_evidence": [
                 f"Rule {w['rule']} (#{w['object_key']}) suppressed: ECS {w['ecs']:.2f} < {ecs_weak_max:.2f} (weak evidence)."
                 for w in weak_evidence_logs
@@ -749,9 +764,14 @@ def evaluate_upload_alerts(
             f"Rule {w['rule']} (#{w['object_key']}) suppressed: ECS {w['ecs']:.2f} < {ecs_weak_max:.2f} (weak evidence)."
             for w in weak_evidence_logs
         ]
+        disabled_msgs = [
+            e["actual_value"]
+            for e in rule_evaluations
+            if e["status"] == "disabled"
+        ]
         decision_report = {
             "headline": "No alert raised",
-            "sentences": ["No alert raised."] + weak_msgs + misses + not_chk,
+            "sentences": ["No alert raised."] + weak_msgs + misses + disabled_msgs + not_chk,
             "closest_misses": misses,
             "not_checked": not_chk,
             "weak_evidence": weak_msgs,

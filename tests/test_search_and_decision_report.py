@@ -149,7 +149,12 @@ def test_rule_d_requires_nearby_and_overlapping_window_and_not_met_status() -> N
     assert eval_by_rule["A"]["status"] == "not checked"
     assert eval_by_rule["A"]["sps"] == "-"
     assert eval_by_rule["A"]["ecs"] == "-"
-    assert eval_by_rule["D"]["status"] == "not met"
+    assert eval_by_rule["D"]["status"] == "disabled"
+    assert "Group running detection disabled: unreliable with a moving drone" in eval_by_rule["D"]["actual_value"]
+
+    from sentinel.app.perception.upload_alerts import load_upload_alert_config
+    cfg_d_on = load_upload_alert_config()
+    cfg_d_on = {**cfg_d_on, "rules": {**(cfg_d_on.get("rules") or {}), "D_enabled": True}}
 
     # Two running people nearby & overlapping 00:12.0-00:18.0 -> Rule D alert for that window
     res_group = evaluate_upload_alerts(
@@ -176,6 +181,7 @@ def test_rule_d_requires_nearby_and_overlapping_window_and_not_met_status() -> N
                 "frame_ids": ["F0012"], "best_frame": "F0012",
             },
         ],
+        cfg=cfg_d_on,
     )
     assert len(res_group["alerts"]) == 1
     assert res_group["alerts"][0]["first_seen"] == "00:10.0"
@@ -198,6 +204,10 @@ def _mk_runner(tid: str, s: float, e: float, cx: float, cy: float, nearby: list[
 
 
 def test_group_running_incidents_id_switch_two_groups_and_long_stop(tmp_path: Path) -> None:
+    from sentinel.app.perception.upload_alerts import load_upload_alert_config
+    cfg_d_on = load_upload_alert_config()
+    cfg_d_on = {**cfg_d_on, "rules": {**(cfg_d_on.get("rules") or {}), "D_enabled": True}}
+
     # 1. Group of 3 with 1 ID switch (#3 -> #4 at 4.2s) -> 1 alert with peak 3 people (NOT 4)
     res_id_sw = evaluate_upload_alerts(
         "VID-SW",
@@ -207,6 +217,7 @@ def test_group_running_incidents_id_switch_two_groups_and_long_stop(tmp_path: Pa
             _mk_runner("3", 0.0, 4.0, 210.0, 220.0, ["1", "2"]),
             _mk_runner("4", 4.2, 8.0, 215.0, 225.0, ["1", "2"]),
         ],
+        cfg=cfg_d_on,
     )
     assert len(res_id_sw["alerts"]) == 1
     al = res_id_sw["alerts"][0]
@@ -229,6 +240,7 @@ def test_group_running_incidents_id_switch_two_groups_and_long_stop(tmp_path: Pa
             _mk_runner("20", 2.0, 7.0, 900.0, 500.0, ["21"]),
             _mk_runner("21", 2.0, 7.0, 920.0, 510.0, ["20"]),
         ],
+        cfg=cfg_d_on,
     )
     assert len(res_two_grp["alerts"]) == 2
 
@@ -241,5 +253,6 @@ def test_group_running_incidents_id_switch_two_groups_and_long_stop(tmp_path: Pa
             _mk_runner("3", 15.0, 19.0, 205.0, 202.0, ["4"]),
             _mk_runner("4", 15.0, 19.0, 215.0, 208.0, ["3"]),
         ],
+        cfg=cfg_d_on,
     )
     assert len(res_re_run["alerts"]) == 2
