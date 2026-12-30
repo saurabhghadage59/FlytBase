@@ -803,6 +803,7 @@ export default function App() {
                 needs_review: Boolean(a.needs_review),
                 recommended_action: a.recommended_action || "Inspect frame snapshot and verify track activity.",
                 time_seconds: Number(a.time_seconds ?? 0),
+                peak_people_count: a.peak_people_count ?? null,
               })),
             ].sort((a, b) => b.sps - a.sps);
 
@@ -864,8 +865,8 @@ export default function App() {
             const alertPlainTitle = (al: any) => {
               const trs = String(al.timeRange || "").replace(/\s*→\s*|\s*->\s*/g, "-");
               const rawIds = String(al.objectId || "").split("(")[0].split(",").filter((x) => x.trim());
-              const cnt = rawIds.length || 1;
-              if (al.rule === "D") return `Possible group running - ${cnt} people, ${trs}`;
+              const cnt = Number(al.peak_people_count || rawIds.length || 1);
+              if (al.rule === "D") return `${cnt} people running, ${trs} (peak ${cnt})`;
               if (al.rule === "A") return `Person at night - ${trs}`;
               if (al.rule === "B") return `Person at gate or restricted area - ${trs}`;
               if (al.rule === "C") return `Person near vehicle - ${trs}`;

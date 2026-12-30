@@ -345,7 +345,7 @@ def evaluate_upload_alerts(
                 recommended_action="Check vehicle entry log and authorization.",
             )
 
-    # Rule D group: 2+ nearby people running together in the same time window for >= 2 s
+    # Rule D incidents: one incident per group; ends only after nobody in it has run for idle_end_s (5s)
     def _mmss_to_s(val: Any, fallback: float = 0.0) -> float:
         try:
             parts = str(val).strip().split(":")
@@ -361,90 +361,120 @@ def evaluate_upload_alerts(
         s = sec - m * 60
         return f"{m:02d}:{s:04.1f}"
 
+    def _cand_span(tr: dict[str, Any]) -> tuple[float, float]:
+        s = float(tr.get("first_seen_seconds", _mmss_to_s(tr.get("first_seen"), 0.0)))
+        e = float(tr.get("last_seen_seconds", _mmss_to_s(tr.get("last_seen"), float(tr.get("duration", 0.0)))))
+        if e < s:
+            e = s + float(tr.get("duration", 0.0))
+        return s, e
+
+    def _cand_center(tr: dict[str, Any]) -> tuple[float, float] | None:
+        mc = tr.get("mean_center")
+        if isinstance(mc, (list, tuple)) and len(mc) >= 2:
+            return float(mc[0]), float(mc[1])
+        return None
+
+    def _peak_simultaneous(spans: list[tuple[float, float]]) -> int:
+        events: list[tuple[float, int]] = []
+        for s, e in spans:
+            events.append((s, 1))
+            events.append((e + 1e-6, -1))
+        events.sort(key=lambda x: (x[0], x[1]))
+        cur = 0
+        best = 0
+        for _, delta in events:
+            cur += delta
+            if cur > best:
+                best = cur
+        return best
+
     d_min_people = int(rcfg.get("D_running_together_min_people", 2))
     d_min_sec = float(rcfg.get("D_running_together_min_seconds", 2.0))
+    idle_end_s = float(rcfg.get("D_group_idle_end_seconds", 5.0))
+    prox_px = float(rcfg.get("D_group_proximity_px", 220.0))
+
     if len(running_candidates) >= d_min_people:
-        n_cand = len(running_candidates)
-        adj: list[list[int]] = [[] for _ in range(n_cand)]
-        for i in range(n_cand):
-            tr_i = running_candidates[i]["tr"]
-            tid_i = str(tr_i["track_id"])
-            s_i = float(tr_i.get("first_seen_seconds", _mmss_to_s(tr_i.get("first_seen"), 0.0)))
-            e_i = float(tr_i.get("last_seen_seconds", _mmss_to_s(tr_i.get("last_seen"), float(tr_i.get("duration", 0.0)))))
-            nb_ids_i = set(str(x) for x in (tr_i.get("nearby_track_ids") or []))
-            has_nb_field_i = "nearby_track_ids" in tr_i
-            for j in range(i + 1, n_cand):
-                tr_j = running_candidates[j]["tr"]
-                tid_j = str(tr_j["track_id"])
-                s_j = float(tr_j.get("first_seen_seconds", _mmss_to_s(tr_j.get("first_seen"), 0.0)))
-                e_j = float(tr_j.get("last_seen_seconds", _mmss_to_s(tr_j.get("last_seen"), float(tr_j.get("duration", 0.0)))))
-                nb_ids_j = set(str(x) for x in (tr_j.get("nearby_track_ids") or []))
-                has_nb_field_j = "nearby_track_ids" in tr_j
+        ordered_cands = sorted(
+            running_candidates,
+            key=lambda it: (_cand_span(it["tr"])[0], _cand_span(it["tr"])[1], str(it["tr"]["track_id"])),
+        )
+        incidents: list[dict[str, Any]] = []
+        for item in ordered_cands:
+            tr = item["tr"]
+            tid = str(tr["track_id"])
+            s, e = _cand_span(tr)
+            ctr = _cand_center(tr)
+            nb_ids = set(str(x) for x in (tr.get("nearby_track_ids") or []))
+            has_nb_field = "nearby_track_ids" in tr
 
-                overlap_s = min(e_i, e_j) - max(s_i, s_j)
-                if overlap_s < min(1.0, d_min_sec):
+            matched_inc: dict[str, Any] | None = None
+            for inc in reversed(incidents):
+                if s - inc["end_sec"] > idle_end_s:
                     continue
-                if has_nb_field_i or has_nb_field_j:
-                    if not (tid_j in nb_ids_i or tid_i in nb_ids_j):
-                        continue
-                adj[i].append(j)
-                adj[j].append(i)
+                shares_member = tid in inc["member_ids"] or bool(nb_ids & inc["member_ids"]) or any(
+                    tid in m_nb for m_nb in inc["nearby_sets"]
+                )
+                close_pos = False
+                if ctr is not None and inc["centers"]:
+                    close_pos = any(
+                        ((ctr[0] - cx) ** 2 + (ctr[1] - cy) ** 2) ** 0.5 <= prox_px
+                        for cx, cy in inc["centers"]
+                    )
+                if shares_member or close_pos or (not has_nb_field and ctr is None and not inc["has_spatial"]):
+                    matched_inc = inc
+                    break
 
-        visited = [False] * n_cand
-        for i in range(n_cand):
-            if visited[i]:
+            if matched_inc is None:
+                incidents.append(
+                    {
+                        "items": [item],
+                        "member_ids": {tid},
+                        "nearby_sets": [nb_ids],
+                        "centers": [ctr] if ctr is not None else [],
+                        "has_spatial": has_nb_field or (ctr is not None),
+                        "start_sec": s,
+                        "end_sec": e,
+                    }
+                )
+            else:
+                matched_inc["items"].append(item)
+                matched_inc["member_ids"].add(tid)
+                matched_inc["nearby_sets"].append(nb_ids)
+                if ctr is not None:
+                    matched_inc["centers"].append(ctr)
+                matched_inc["has_spatial"] = matched_inc["has_spatial"] or has_nb_field or (ctr is not None)
+                matched_inc["start_sec"] = min(matched_inc["start_sec"], s)
+                matched_inc["end_sec"] = max(matched_inc["end_sec"], e)
+
+        inc_num = 0
+        for inc in incidents:
+            comp = inc["items"]
+            spans = [_cand_span(it["tr"]) for it in comp]
+            peak_count = _peak_simultaneous(spans)
+            if peak_count < d_min_people:
                 continue
-            comp_idx: list[int] = []
-            stack = [i]
-            visited[i] = True
-            while stack:
-                cur = stack.pop()
-                comp_idx.append(cur)
-                for nxt in adj[cur]:
-                    if not visited[nxt]:
-                        visited[nxt] = True
-                        stack.append(nxt)
-            if len(comp_idx) < d_min_people:
-                continue
-            comp = [running_candidates[k] for k in comp_idx]
-            grp_ids = sorted(str(item["tr"]["track_id"]) for item in comp)
-            grp_key = "+".join(grp_ids)
-            highest_sps = max(item["scores"][1] for item in comp)
-            highest_cur_sps = max(item["scores"][0] for item in comp)
-            lowest_ecs = min(item["scores"][2] for item in comp)
+            inc_num += 1
+            grp_ids = sorted(str(it["tr"]["track_id"]) for it in comp)
+            grp_key = f"INC-{inc_num}"
+            highest_sps = max(it["scores"][1] for it in comp)
+            highest_cur_sps = max(it["scores"][0] for it in comp)
+            lowest_ecs = min(it["scores"][2] for it in comp)
             best_sps_item = max(comp, key=lambda x: x["scores"][1])
             low_ecs_item = min(comp, key=lambda x: x["scores"][2])
-            any_disagree = any(item["disagrees"] for item in comp)
-            all_fids = [
-                fid
-                for item in comp
-                for fid in (item["tr"].get("frame_ids") or [])
-            ]
-            win_start = max(
-                float(item["tr"].get("first_seen_seconds", _mmss_to_s(item["tr"].get("first_seen"), 0.0)))
-                for item in comp
+            any_disagree = any(it["disagrees"] for it in comp)
+            all_fids = list(
+                dict.fromkeys(fid for it in comp for fid in (it["tr"].get("frame_ids") or []))
             )
-            win_end = min(
-                float(item["tr"].get("last_seen_seconds", _mmss_to_s(item["tr"].get("last_seen"), float(item["tr"].get("duration", 0.0)))))
-                for item in comp
-            )
-            if win_end <= win_start:
-                win_start = min(
-                    float(item["tr"].get("first_seen_seconds", _mmss_to_s(item["tr"].get("first_seen"), 0.0)))
-                    for item in comp
-                )
-                win_end = max(
-                    float(item["tr"].get("last_seen_seconds", _mmss_to_s(item["tr"].get("last_seen"), float(item["tr"].get("duration", 0.0)))))
-                    for item in comp
-                )
+            fs_str = _s_to_mmss(inc["start_sec"])
+            ls_str = _s_to_mmss(inc["end_sec"])
             _record_alert(
                 rule="D",
                 obj_key=grp_key,
                 track_ids=grp_ids,
-                obj_label="person (group)",
-                colour=", ".join(str(item["tr"].get("colour", "unclear")) for item in comp),
-                first_seen=_s_to_mmss(win_start),
-                last_seen=_s_to_mmss(win_end),
+                obj_label=f"{peak_count} people",
+                colour=", ".join(str(it["tr"].get("colour", "unclear")) for it in comp),
+                first_seen=fs_str,
+                last_seen=ls_str,
                 frame_ids=all_fids,
                 snapshot=best_sps_item["tr"].get("best_frame_url"),
                 cur_sps=highest_cur_sps,
@@ -452,10 +482,13 @@ def evaluate_upload_alerts(
                 ecs=lowest_ecs,
                 sps_terms=best_sps_item["scores"][3],
                 ecs_terms=low_ecs_item["scores"][4],
-                reason=f"{len(grp_ids)} nearby people (#{', #'.join(grp_ids)}) running together.",
+                reason=f"{peak_count} people running, {fs_str}-{ls_str} (peak {peak_count}).",
                 recommended_action="Dispatch immediate review of running group frames.",
                 force_review=any_disagree,
             )
+            # Attach peak_people_count on stored alert
+            if (video_id, "D", grp_key) in alerts_by_key:
+                alerts_by_key[(video_id, "D", grp_key)]["peak_people_count"] = peak_count
 
     sorted_alerts = sorted(
         alerts_by_key.values(),

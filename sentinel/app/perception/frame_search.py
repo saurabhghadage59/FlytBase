@@ -96,6 +96,7 @@ def index_video_frames_fts(
     frame_index: list[dict[str, Any]],
     activity_log: list[dict[str, Any]],
     *,
+    alerts: list[dict[str, Any]] | None = None,
     db_path: Path | str = DEFAULT_SEARCH_DB,
 ) -> int:
     """Replace and index all frame-object rows for ``video_id`` in SQLite FTS5."""
@@ -137,6 +138,35 @@ def index_video_frames_fts(
                     (video_id, run_id, fid, tstr, tsec, tid, ocls, col, act, desc, thumb, token_bag),
                 )
                 inserted += 1
+
+        fr_by_fid = {str(fr["frame_id"]): fr for fr in frame_index}
+        for al in alerts or []:
+            fids = al.get("frame_ids") or []
+            rep_fid = str(fids[0]) if fids else (str(frame_index[0]["frame_id"]) if frame_index else "F0001")
+            fr = fr_by_fid.get(rep_fid, {})
+            tstr = str(al.get("first_seen") or fr.get("time") or "00:00.0")
+            tsec = float(al.get("time_seconds") or fr.get("time_seconds") or 0.0)
+            thumb = str(fr.get("thumbnail_url") or al.get("snapshot_url") or al.get("best_snapshot") or "")
+            aid = str(al.get("alert_id") or "INC-1")
+            reason = str(al.get("reason") or "")
+            rule_s = str(al.get("rule") or "")
+            act_s = "group running" if "D" in rule_s else f"rule {rule_s.lower()}"
+            raw_words = re.findall(r"[a-zA-Z0-9_#]+", f"{aid} incident {act_s} {reason} {tstr}")
+            norm_words = [normalize_token(w) for w in raw_words]
+            token_bag = " ".join(
+                dict.fromkeys([w.lower().lstrip("#") for w in raw_words if w] + [n for n in norm_words if n])
+            )
+            conn.execute(
+                """
+                INSERT INTO frame_objects_fts (
+                    video_id, run_id, frame_id, time_str, time_seconds,
+                    track_id, object_class, colour, activity, description,
+                    thumbnail_url, search_tokens
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (video_id, run_id, rep_fid, tstr, tsec, aid, "incident", "unclear", act_s, reason, thumb, token_bag),
+            )
+            inserted += 1
         conn.commit()
         return inserted
     finally:

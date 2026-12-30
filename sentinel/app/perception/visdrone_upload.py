@@ -827,6 +827,8 @@ class VideoStreamProcessor:
             mean_h = round(sum(acc.box_heights) / len(acc.box_heights), 1) if acc.box_heights else 0.0
             total_votes = max(1, sum(acc.class_votes.values()))
             maj_share = round(acc.class_votes.most_common(1)[0][1] / total_votes, 3)
+            mean_cx = sum(p[1] for p in acc.positions) / len(acc.positions) if acc.positions else 0.0
+            mean_cy = sum(p[2] for p in acc.positions) / len(acc.positions) if acc.positions else 0.0
 
             snap_path = snap_dir / f"track_{tid_key}.jpg"
             if save_snapshots and acc.best_frame_bgr is not None:
@@ -858,6 +860,7 @@ class VideoStreamProcessor:
                     "visits": visits,
                     "nearby": sorted(acc.nearby_map.values()),
                     "nearby_track_ids": sorted(acc.nearby_map.keys()),
+                    "mean_center": [round(mean_cx, 1), round(mean_cy, 1)],
                     "location": self.clean_location,
                     "altitude": self.clean_altitude,
                     "start_time": self.clean_start_time or "unknown",
@@ -1366,7 +1369,7 @@ class VideoStreamProcessor:
             )
 
         index_video_frames_fts(
-            self.resolved_video_id, self.run_id, frame_index, prelim_activity
+            self.resolved_video_id, self.run_id, frame_index, prelim_activity, alerts=alerts
         )
 
         cls_summary = (

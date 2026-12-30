@@ -178,5 +178,68 @@ def test_rule_d_requires_nearby_and_overlapping_window_and_not_met_status() -> N
         ],
     )
     assert len(res_group["alerts"]) == 1
-    assert res_group["alerts"][0]["first_seen"] == "00:12.0"
-    assert res_group["alerts"][0]["last_seen"] == "00:18.0"
+    assert res_group["alerts"][0]["first_seen"] == "00:10.0"
+    assert res_group["alerts"][0]["last_seen"] == "00:20.0"
+
+
+def _mk_runner(tid: str, s: float, e: float, cx: float, cy: float, nearby: list[str]) -> dict:
+    return {
+        "video_id": "VID-INC", "track_id": tid, "type": "person", "colour": "unclear",
+        "activity": "running", "movement": "running", "is_wandering": False,
+        "first_seen": f"00:{s:04.1f}", "last_seen": f"00:{e:04.1f}",
+        "first_seen_seconds": s, "last_seen_seconds": e,
+        "duration": e - s, "visits": 1,
+        "nearby": [f"person #{n}" for n in nearby], "nearby_track_ids": nearby,
+        "mean_center": [cx, cy],
+        "location": "parking", "altitude": "20", "start_time": "14:00",
+        "mean_confidence": 0.8, "majority_class_share": 1.0, "mean_box_height": 64.0,
+        "frame_ids": ["F0001"], "best_frame": "F0001",
+    }
+
+
+def test_group_running_incidents_id_switch_two_groups_and_long_stop(tmp_path: Path) -> None:
+    # 1. Group of 3 with 1 ID switch (#3 -> #4 at 4.2s) -> 1 alert with peak 3 people (NOT 4)
+    res_id_sw = evaluate_upload_alerts(
+        "VID-SW",
+        [
+            _mk_runner("1", 0.0, 8.0, 200.0, 200.0, ["2", "3", "4"]),
+            _mk_runner("2", 0.0, 8.0, 220.0, 210.0, ["1", "3", "4"]),
+            _mk_runner("3", 0.0, 4.0, 210.0, 220.0, ["1", "2"]),
+            _mk_runner("4", 4.2, 8.0, 215.0, 225.0, ["1", "2"]),
+        ],
+    )
+    assert len(res_id_sw["alerts"]) == 1
+    al = res_id_sw["alerts"][0]
+    assert al["peak_people_count"] == 3
+    assert "3 people running" in al["reason"]
+    assert len(res_id_sw["decision_report"]["sentences"]) == 1
+
+    # Verify 1 search entry per incident
+    db_p = tmp_path / "inc_search.db"
+    index_video_frames_fts("VID-SW", "RUN-SW", [], [], alerts=res_id_sw["alerts"], db_path=db_p)
+    sr = search_video_frames_fts("VID-SW", "incident", db_path=db_p)
+    assert len(sr["matches"]) == 1
+
+    # 2. Two groups far apart -> 2 alerts
+    res_two_grp = evaluate_upload_alerts(
+        "VID-2G",
+        [
+            _mk_runner("10", 1.0, 6.0, 100.0, 100.0, ["11"]),
+            _mk_runner("11", 1.0, 6.0, 120.0, 110.0, ["10"]),
+            _mk_runner("20", 2.0, 7.0, 900.0, 500.0, ["21"]),
+            _mk_runner("21", 2.0, 7.0, 920.0, 510.0, ["20"]),
+        ],
+    )
+    assert len(res_two_grp["alerts"]) == 2
+
+    # 3. Same group running again after a long stop (> 5s gap) -> 2 alerts
+    res_re_run = evaluate_upload_alerts(
+        "VID-RE",
+        [
+            _mk_runner("1", 0.0, 4.0, 200.0, 200.0, ["2"]),
+            _mk_runner("2", 0.0, 4.0, 210.0, 205.0, ["1"]),
+            _mk_runner("3", 12.0, 16.0, 205.0, 202.0, ["4"]),
+            _mk_runner("4", 12.0, 16.0, 215.0, 208.0, ["3"]),
+        ],
+    )
+    assert len(res_re_run["alerts"]) == 2

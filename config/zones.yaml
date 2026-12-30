@@ -189,4 +189,6 @@ upload_alerts_v2:
     C_near_vehicle_min_seconds: 20.0
     D_running_together_min_people: 2
     D_running_together_min_seconds: 2.0
+    D_group_idle_end_seconds: 5.0
+    D_group_proximity_px: 220.0
     E_vehicle_repeat_min_visits: 3
