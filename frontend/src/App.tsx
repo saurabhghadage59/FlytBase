@@ -901,22 +901,27 @@ export default function App() {
                     Processed {realResult.counts.frames_processed} frames from {realResult.video_name} at {realResult.location}; tracked {peopleTracks} people, {bikeTracks} bikes, {carTracks} cars, and {truckTracks} trucks, with {combinedAlerts.length} alert(s).
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-7 gap-2 text-center">
-                    <div className="rounded bg-[#060B16] border border-slate-800 p-2">
-                      <div className="text-[10px] text-slate-400">People (Tracks)</div>
-                      <div className="text-base font-bold text-emerald-300">{peopleTracks}</div>
-                    </div>
-                    <div className="rounded bg-[#060B16] border border-slate-800 p-2">
-                      <div className="text-[10px] text-slate-400">Bikes (Tracks)</div>
-                      <div className="text-base font-bold text-sky-300">{bikeTracks}</div>
-                    </div>
-                    <div className="rounded bg-[#060B16] border border-slate-800 p-2">
-                      <div className="text-[10px] text-slate-400">Cars (Tracks)</div>
-                      <div className="text-base font-bold text-amber-300">{carTracks}</div>
-                    </div>
-                    <div className="rounded bg-[#060B16] border border-slate-800 p-2">
-                      <div className="text-[10px] text-slate-400">Trucks (Tracks)</div>
-                      <div className="text-base font-bold text-purple-300">{truckTracks}</div>
-                    </div>
+                    {[
+                      { label: "People", key: "person", uniq: peopleTracks, cls: "text-emerald-300" },
+                      { label: "Bikes", key: "bike", uniq: bikeTracks, cls: "text-sky-300" },
+                      { label: "Cars", key: "car", uniq: carTracks, cls: "text-amber-300" },
+                      { label: "Trucks", key: "truck", uniq: truckTracks, cls: "text-purple-300" },
+                    ].map((c) => {
+                      const cc = realResult.counts?.class_counts?.[c.key];
+                      const maxOnce = cc?.most_visible_at_once ?? c.uniq;
+                      const estUniq = cc?.estimated_unique ?? c.uniq;
+                      return (
+                        <div key={c.key} className="rounded bg-[#060B16] border border-slate-800 p-2 space-y-0.5">
+                          <div className="text-[10px] font-semibold text-slate-300">{c.label}</div>
+                          <div className={`text-sm font-bold ${c.cls}`}>
+                            {maxOnce} <span className="text-[9px] font-normal text-slate-400">at once</span>
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Est. unique: <strong className="text-slate-200">{estUniq}</strong>
+                          </div>
+                        </div>
+                      );
+                    })}
                     <div className="rounded bg-[#060B16] border border-rose-500/30 p-2">
                       <div className="text-[10px] text-rose-300">High Alerts</div>
                       <div className="text-base font-bold text-rose-400">{sevCounts.high}</div>

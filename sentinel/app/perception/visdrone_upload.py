@@ -587,42 +587,102 @@ def merge_broken_tracks(
     tracks: dict[str, _TrackAccumulator],
     *,
     max_gap_seconds: float = 2.0,
+    parked_max_gap_seconds: float = 15.0,
     max_distance_px: float = 120.0,
+    output_dir: Path | None = None,
+    run_id: str = "",
 ) -> tuple[dict[str, _TrackAccumulator], list[dict[str, Any]]]:
-    """Merge broken track IDs when class matches, gap < 2s, close position, and disjoint frames."""
+    """Merge broken track IDs when class matches, close position (camera-motion-compensated), and disjoint frames.
+
+    Allows longer gaps (``parked_max_gap_seconds``) for stationary/parked vehicles.
+    Saves side-by-side comparison images of merged IDs when ``output_dir`` is provided.
+    """
     ordered = sorted(tracks.values(), key=lambda a: (a.first_sec, a.track_key))
     kept: list[_TrackAccumulator] = []
     merges: list[dict[str, Any]] = []
+    merge_img_dir = (output_dir / "merged_tracks") if output_dir is not None else None
+
+    def _track_speed(acc: _TrackAccumulator) -> float:
+        pts = acc.compensated_positions or acc.positions
+        if len(pts) < 2:
+            return 0.0
+        dt = max(1e-3, pts[-1][0] - pts[0][0])
+        dist_sum = sum(
+            float(np.hypot(pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]))
+            for i in range(1, len(pts))
+        )
+        return dist_sum / dt
 
     for cand in ordered:
         cand_cls = cand.class_votes.most_common(1)[0][0]
-        cand_start = (cand.positions[0][1], cand.positions[0][2]) if cand.positions else None
+        cand_pts = cand.compensated_positions or cand.positions
+        cand_start = (cand_pts[0][1], cand_pts[0][2]) if cand_pts else None
         cand_frames = set(cand.frame_ids)
+        cand_speed = _track_speed(cand)
         target_acc: _TrackAccumulator | None = None
         best_dist = max_distance_px + 1.0
         best_gap = 0.0
+        best_gap_limit = max_gap_seconds
 
         for old in kept:
             old_cls = old.class_votes.most_common(1)[0][0]
             if old_cls != cand_cls:
                 continue
+            old_speed = _track_speed(old)
+            is_parked_vehicle = old_cls in {"car", "van", "truck", "bus"} and (
+                old_speed < 15.0 or cand_speed < 15.0
+            )
+            gap_limit = parked_max_gap_seconds if is_parked_vehicle else max_gap_seconds
             gap = cand.first_sec - old.last_sec
-            if not (0.0 < gap < max_gap_seconds):
+            if not (0.0 < gap < gap_limit):
                 continue
             if not set(old.frame_ids).isdisjoint(cand_frames):
                 continue
-            old_end = (old.positions[-1][1], old.positions[-1][2]) if old.positions else None
+            old_pts = old.compensated_positions or old.positions
+            old_end = (old_pts[-1][1], old_pts[-1][2]) if old_pts else None
             if old_end is None or cand_start is None:
                 continue
             dist = float(np.hypot(cand_start[0] - old_end[0], cand_start[1] - old_end[1]))
             if dist <= max_distance_px and dist < best_dist:
                 best_dist = dist
                 best_gap = gap
+                best_gap_limit = gap_limit
                 target_acc = old
 
         if target_acc is None:
             kept.append(cand)
             continue
+
+        # Save side-by-side image of merged IDs before overwriting target_acc.best_frame_bgr
+        merge_img_path_str = ""
+        merge_img_url_str = ""
+        if (
+            merge_img_dir is not None
+            and target_acc.best_frame_bgr is not None
+            and cand.best_frame_bgr is not None
+        ):
+            try:
+                merge_img_dir.mkdir(parents=True, exist_ok=True)
+                img_l = target_acc.best_frame_bgr.copy()
+                img_r = cand.best_frame_bgr.copy()
+                lh, lw = img_l.shape[:2]
+                rh, rw = img_r.shape[:2]
+                th = max(lh, rh)
+                if lh != th:
+                    img_l = cv2.resize(img_l, (int(lw * th / lh), th))
+                if rh != th:
+                    img_r = cv2.resize(img_r, (int(rw * th / rh), th))
+                cv2.putText(img_l, f"OLD #{target_acc.track_key} ({old_cls})", (14, th - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+                cv2.putText(img_r, f"NEW #{cand.track_key} -> #{target_acc.track_key}", (14, th - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+                combined = np.hstack([img_l, img_r])
+                fname = f"merge_{target_acc.track_key}_{cand.track_key}.jpg"
+                mpath = merge_img_dir / fname
+                cv2.imwrite(str(mpath), combined)
+                merge_img_path_str = str(mpath)
+                if run_id:
+                    merge_img_url_str = f"/api/upload-runs/{run_id}/merged-track/{fname}"
+            except Exception:
+                pass
 
         target_acc.class_votes.update(cand.class_votes)
         target_acc.last_sec = max(target_acc.last_sec, cand.last_sec)
@@ -652,8 +712,11 @@ def merge_broken_tracks(
                 "to_track_id": target_acc.track_key,
                 "object_class": cand_cls,
                 "gap_seconds": round(best_gap, 3),
+                "gap_limit_seconds": round(best_gap_limit, 1),
                 "distance_px": round(best_dist, 1),
-                "reason": "Same class, gap < 2s, close position, disjoint frames",
+                "image_path": merge_img_path_str,
+                "image_url": merge_img_url_str,
+                "reason": f"Same class, gap < {best_gap_limit:.0f}s, close compensated position, disjoint frames",
             }
         )
 
@@ -1105,7 +1168,10 @@ class VideoStreamProcessor:
         tracks, track_merges = merge_broken_tracks(
             self.tracks,
             max_gap_seconds=self.cfg.broken_track_max_gap_seconds,
+            parked_max_gap_seconds=15.0,
             max_distance_px=self.cfg.broken_track_max_distance_px,
+            output_dir=self.out_root,
+            run_id=self.run_id,
         )
         tracks_after_merge = len(tracks)
 
@@ -1372,6 +1438,42 @@ class VideoStreamProcessor:
             self.resolved_video_id, self.run_id, frame_index, prelim_activity, alerts=alerts
         )
 
+        max_vis = {"person": 0, "car": 0, "bike": 0, "truck": 0}
+        for hitem in self.annotated_history:
+            fc: Counter[str] = Counter()
+            for it in hitem.get("items") or []:
+                oc = str(it.get("object_class", "")).lower()
+                if oc == "person":
+                    fc["person"] += 1
+                elif oc in {"car", "van"}:
+                    fc["car"] += 1
+                elif oc in {"bike", "bicycle"}:
+                    fc["bike"] += 1
+                elif oc in {"truck", "bus"}:
+                    fc["truck"] += 1
+            for k in max_vis:
+                if fc[k] > max_vis[k]:
+                    max_vis[k] = fc[k]
+
+        class_counts = {
+            "person": {
+                "most_visible_at_once": max_vis["person"],
+                "estimated_unique": unique_class_counts.get("person", 0),
+            },
+            "car": {
+                "most_visible_at_once": max_vis["car"],
+                "estimated_unique": unique_class_counts.get("car", 0) + unique_class_counts.get("van", 0),
+            },
+            "bike": {
+                "most_visible_at_once": max_vis["bike"],
+                "estimated_unique": unique_class_counts.get("bike", 0) + unique_class_counts.get("bicycle", 0),
+            },
+            "truck": {
+                "most_visible_at_once": max_vis["truck"],
+                "estimated_unique": unique_class_counts.get("truck", 0) + unique_class_counts.get("bus", 0),
+            },
+        }
+
         cls_summary = (
             ", ".join(f"{cnt} {cls}" for cls, cnt in unique_class_counts.most_common())
             or "0 tracked objects"
@@ -1405,6 +1507,7 @@ class VideoStreamProcessor:
                 "tracks_after_min_duration": tracks_after_min_duration,
                 "unique_tracks": len(track_logs),
                 "unique_tracks_by_class": dict(unique_class_counts),
+                "class_counts": class_counts,
                 "detections_by_class": dict(self.class_detection_counts),
                 "alerts": len(alerts),
                 "gemini_calls": gemini_calls,

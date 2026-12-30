@@ -232,14 +232,14 @@ def test_group_running_incidents_id_switch_two_groups_and_long_stop(tmp_path: Pa
     )
     assert len(res_two_grp["alerts"]) == 2
 
-    # 3. Same group running again after a long stop (> 5s gap) -> 2 alerts
+    # 3. Same group running again after a long stop (> 10s gap) -> 2 alerts
     res_re_run = evaluate_upload_alerts(
         "VID-RE",
         [
             _mk_runner("1", 0.0, 4.0, 200.0, 200.0, ["2"]),
             _mk_runner("2", 0.0, 4.0, 210.0, 205.0, ["1"]),
-            _mk_runner("3", 12.0, 16.0, 205.0, 202.0, ["4"]),
-            _mk_runner("4", 12.0, 16.0, 215.0, 208.0, ["3"]),
+            _mk_runner("3", 15.0, 19.0, 205.0, 202.0, ["4"]),
+            _mk_runner("4", 15.0, 19.0, 215.0, 208.0, ["3"]),
         ],
     )
     assert len(res_re_run["alerts"]) == 2

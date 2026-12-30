@@ -486,12 +486,100 @@ def evaluate_upload_alerts(
                 recommended_action="Dispatch immediate review of running group frames.",
                 force_review=any_disagree,
             )
-            # Attach peak_people_count on stored alert
+            # Attach peak_people_count and group centroid on stored alert
             if (video_id, "D", grp_key) in alerts_by_key:
                 alerts_by_key[(video_id, "D", grp_key)]["peak_people_count"] = peak_count
+                ctrs = [_cand_center(it["tr"]) for it in comp]
+                valid_ctrs = [ct for ct in ctrs if ct is not None]
+                if valid_ctrs:
+                    alerts_by_key[(video_id, "D", grp_key)]["mean_center"] = [
+                        sum(ct[0] for ct in valid_ctrs) / len(valid_ctrs),
+                        sum(ct[1] for ct in valid_ctrs) / len(valid_ctrs),
+                    ]
+
+    # Consolidate alerts by (video_id, rule): overlap or < 10s apart -> one incident
+    # Keep separate ONLY if clearly far apart (> incident_far_apart_px) at the same time
+    merge_gap_s = float(rcfg.get("incident_merge_gap_seconds", 10.0))
+    far_apart_px = float(rcfg.get("incident_far_apart_px", 500.0))
+    tr_by_tid = {str(t["track_id"]): t for t in tracks}
+
+    def _alert_center(al: dict[str, Any]) -> tuple[float, float] | None:
+        mc = al.get("mean_center")
+        if isinstance(mc, (list, tuple)) and len(mc) >= 2:
+            return float(mc[0]), float(mc[1])
+        pts = [_cand_center(tr_by_tid[str(tid)]) for tid in (al.get("track_ids") or []) if str(tid) in tr_by_tid]
+        valid = [pt for pt in pts if pt is not None]
+        if not valid:
+            return None
+        return sum(p[0] for p in valid) / len(valid), sum(p[1] for p in valid) / len(valid)
+
+    by_rule: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for al in alerts_by_key.values():
+        by_rule.setdefault((al["video_id"], al["rule"]), []).append(al)
+
+    consolidated_alerts: list[dict[str, Any]] = []
+    for (vid_k, rule_k), rule_alerts in by_rule.items():
+        ordered_al = sorted(
+            rule_alerts,
+            key=lambda a: (_mmss_to_s(a["first_seen"], 0.0), _mmss_to_s(a["last_seen"], 0.0)),
+        )
+        merged_rule_list: list[dict[str, Any]] = []
+        for al in ordered_al:
+            al_s = _mmss_to_s(al["first_seen"], 0.0)
+            al_e = _mmss_to_s(al["last_seen"], al_s)
+            al_ctr = _alert_center(al)
+            target_inc: dict[str, Any] | None = None
+            for inc in reversed(merged_rule_list):
+                inc_s = _mmss_to_s(inc["first_seen"], 0.0)
+                inc_e = _mmss_to_s(inc["last_seen"], inc_s)
+                if al_s - inc_e >= merge_gap_s:
+                    continue
+                overlaps = al_s <= inc_e and inc_s <= al_e
+                if overlaps and al_ctr is not None:
+                    inc_ctr = _alert_center(inc)
+                    if inc_ctr is not None:
+                        dist = ((al_ctr[0] - inc_ctr[0]) ** 2 + (al_ctr[1] - inc_ctr[1]) ** 2) ** 0.5
+                        if dist > far_apart_px:
+                            continue
+                target_inc = inc
+                break
+
+            if target_inc is None:
+                merged_rule_list.append(dict(al))
+            else:
+                t_s = min(_mmss_to_s(target_inc["first_seen"], 0.0), al_s)
+                t_e = max(_mmss_to_s(target_inc["last_seen"], 0.0), al_e)
+                fs_new = _s_to_mmss(t_s)
+                ls_new = _s_to_mmss(t_e)
+                target_inc["first_seen"] = fs_new
+                target_inc["last_seen"] = ls_new
+                target_inc["time_range"] = f"{fs_new} -> {ls_new}"
+                target_inc["peak_sps"] = max(float(target_inc.get("peak_sps", 0.0)), float(al.get("peak_sps", 0.0)))
+                target_inc["sps"] = target_inc["peak_sps"]
+                target_inc["current_sps"] = max(float(target_inc.get("current_sps", 0.0)), float(al.get("current_sps", 0.0)))
+                target_inc["ecs"] = max(float(target_inc["ecs"]), float(al["ecs"]))
+                target_inc["severity"] = _severity_from_sps(target_inc["peak_sps"], c)
+                target_inc["needs_review"] = bool(target_inc["needs_review"] or al["needs_review"])
+                target_inc["status"] = "needs review" if target_inc["needs_review"] else "confirmed"
+                target_inc["track_ids"] = list(dict.fromkeys((target_inc.get("track_ids") or []) + (al.get("track_ids") or [])))
+                target_inc["frame_ids"] = list(dict.fromkeys((target_inc.get("frame_ids") or []) + (al.get("frame_ids") or [])))
+                if rule_k == "D":
+                    member_spans = [
+                        _cand_span(tr_by_tid[str(tid)])
+                        for tid in target_inc["track_ids"]
+                        if str(tid) in tr_by_tid
+                    ]
+                    pk = _peak_simultaneous(member_spans) if member_spans else max(
+                        int(target_inc.get("peak_people_count") or 2),
+                        int(al.get("peak_people_count") or 2),
+                    )
+                    target_inc["peak_people_count"] = pk
+                    target_inc["object_class"] = f"{pk} people"
+                    target_inc["reason"] = f"{pk} people running, {fs_new}-{ls_new} (peak {pk})."
+        consolidated_alerts.extend(merged_rule_list)
 
     sorted_alerts = sorted(
-        alerts_by_key.values(),
+        consolidated_alerts,
         key=lambda a: (SEVERITY_ORDER.get(a["severity"], 9), -a["peak_sps"]),
     )
 

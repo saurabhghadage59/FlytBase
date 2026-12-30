@@ -808,6 +808,21 @@ def create_app(*, db_path: Path | None = None, enable_watcher: bool = False) -> 
                     return FileResponse(sp, media_type="image/jpeg")
         raise HTTPException(status_code=404, detail="Track snapshot not found.")
 
+    @app.get("/api/upload-runs/{run_id}/merged-track/{filename}")
+    def get_upload_merged_track_image(run_id: str, filename: str) -> FileResponse:
+        safe_id = sanitize_filename(run_id)
+        safe_fn = sanitize_filename(filename)
+        p = upload_runs_dir / f"{safe_id}.json"
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail="Upload run not found.")
+        info = json.loads(p.read_text(encoding="utf-8"))
+        for m in info.get("track_merges", []):
+            if m.get("image_path") and Path(m["image_path"]).name == safe_fn:
+                mp = Path(m["image_path"])
+                if mp.is_file():
+                    return FileResponse(mp, media_type="image/jpeg")
+        raise HTTPException(status_code=404, detail="Merged track image not found.")
+
     @app.get("/api/upload-runs/{run_id}/frame-thumb/{frame_id}")
     def get_upload_frame_thumb(run_id: str, frame_id: str) -> FileResponse:
         safe_id = sanitize_filename(run_id)

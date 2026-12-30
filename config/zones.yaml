@@ -191,4 +191,6 @@ upload_alerts_v2:
     D_running_together_min_seconds: 2.0
     D_group_idle_end_seconds: 5.0
     D_group_proximity_px: 220.0
+    incident_merge_gap_seconds: 10.0
+    incident_far_apart_px: 500.0
     E_vehicle_repeat_min_visits: 3
