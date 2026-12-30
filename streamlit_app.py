@@ -21,6 +21,7 @@ if _REPO_ROOT not in sys.path:
 import pandas as pd
 import streamlit as st
 
+from sentinel.app.dashboard.styles import inject_soc_theme
 from sentinel.app.perception.frame_search import (
     index_video_frames_fts,
     search_video_frames_fts,
@@ -151,7 +152,28 @@ def _mmss_to_int_sec(mmss: str) -> int:
 
 def main() -> None:
     st.set_page_config(page_title="Sentinel — Drone Security Analyst", layout="wide")
-    st.title("Sentinel — Drone Security Analyst")
+    inject_soc_theme()
+    st.markdown(
+        """
+        <div style="display:flex;align-items:center;justify-content:space-between;
+                    padding:12px 16px;margin-bottom:14px;border-radius:10px;
+                    background:#080E1C;border:1px solid #1E293B;">
+          <div>
+            <span style="font-size:1.15rem;font-weight:700;color:#38BDF8;letter-spacing:0.04em;">
+              SENTINEL TACTICAL SOC
+            </span>
+            <span style="margin-left:10px;font-size:0.78rem;color:#94A3B8;">
+              Context-Aware Drone Security Analyst · VisDrone YOLO11m + Deterministic SPS/ECS
+            </span>
+          </div>
+          <span style="font-size:0.75rem;padding:3px 10px;border-radius:999px;
+                       background:#0F172A;border:1px solid #38BDF855;color:#7DD3FC;">
+            PRECOMPUTED DEMO &amp; LIVE RULES
+          </span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     demo_runs = _load_demo_runs()
     sim_label = "Simulated text-frame scenario: person loitering at main gate (00:01)"
@@ -279,13 +301,25 @@ def main() -> None:
     saved_frames = [f for f in frame_index if f.get("image_saved") and f.get("thumbnail_path") and Path(f["thumbnail_path"]).is_file()]
     st.caption(
         f"Text records indexed: {len(frame_index)} sampled frame(s) | "
-        f"Images saved (first appearance, activity change, alert, clearest view, 5s interval): {len(saved_frames)}"
+        f"Key frames marked for save (first appearance, activity change, alert, clearest view, 5s interval): "
+        f"{sum(1 for f in frame_index if f.get('image_saved'))}"
     )
     if saved_frames:
         cols = st.columns(4)
         for idx, fr in enumerate(saved_frames[:12]):
             with cols[idx % 4]:
                 st.image(fr["thumbnail_path"], caption=f"{fr['frame_id']} ({fr['time']}) — {fr['why_saved']}")
+    elif frame_index:
+        idx_rows = [
+            {
+                "Frame": f.get("frame_id"),
+                "Time": f.get("time"),
+                "Objects": f.get("object_count", 0),
+                "Why Saved": f.get("why_saved", ""),
+            }
+            for f in frame_index[:25]
+        ]
+        st.dataframe(pd.DataFrame(idx_rows), use_container_width=True, hide_index=True)
 
 
 if __name__ == "__main__":
