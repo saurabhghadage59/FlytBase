@@ -539,7 +539,7 @@ def evaluate_upload_alerts(
                 if al_s - inc_e >= merge_gap_s:
                     continue
                 overlaps = al_s <= inc_e and inc_s <= al_e
-                if overlaps and al_ctr is not None:
+                if rule_k == "D" and overlaps and al_ctr is not None:
                     inc_ctr = _alert_center(inc)
                     if inc_ctr is not None:
                         dist = ((al_ctr[0] - inc_ctr[0]) ** 2 + (al_ctr[1] - inc_ctr[1]) ** 2) ** 0.5
@@ -580,6 +580,10 @@ def evaluate_upload_alerts(
                     target_inc["peak_people_count"] = pk
                     target_inc["object_class"] = f"{pk} people"
                     target_inc["reason"] = f"{pk} people running, {fs_new}-{ls_new} (peak {pk})."
+                elif rule_k == "A":
+                    n_tids = len(target_inc["track_ids"])
+                    st_t = str(tr_by_tid.get(str(target_inc["track_ids"][0]), {}).get("start_time", "night")) if target_inc["track_ids"] else "night"
+                    target_inc["reason"] = f"{n_tids} people (#{', #'.join(target_inc['track_ids'])}) present at night ({st_t}) across {fs_new}-{ls_new} (>= 3s)."
         consolidated_alerts.extend(merged_rule_list)
 
     sorted_alerts = sorted(

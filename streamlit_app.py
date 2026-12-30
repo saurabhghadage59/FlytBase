@@ -174,6 +174,16 @@ def main() -> None:
             "SIMULATED TEXT-FRAME SCENARIO — Person loitering at main gate at 00:01 (25 s). "
             "Evaluated directly by the real Sentinel rule engine (no real video)."
         )
+    elif (
+        str(data.get("location", "unknown")).lower() != "unknown"
+        or str(data.get("start_time", "unknown")).lower() != "unknown"
+        or str(data.get("altitude", "unknown")).lower() != "unknown"
+    ):
+        st.info(
+            f"Simulated telemetry — Time: {data.get('start_time', 'unknown')} | "
+            f"Location: {data.get('location', 'unknown')} | "
+            f"Altitude: {data.get('altitude', 'unknown')}"
+        )
 
     # Top Summary & Counts
     counts = data.get("counts", {})
